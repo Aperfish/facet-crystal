@@ -52,6 +52,9 @@
 // Modified 2026-12-05: the plugin's own settings page (its userConfig, Desktop Settings → Plugins →
 // Facet → Settings) kept in step with the store: read in at session.start, written back after
 // every /facet change, and filled from the store once, the first time this build runs.
+// Modified 2026-12-05: a value saved on that page takes effect in the running session (on the next
+// prompt, /facet command, pane press or pane opening), judged against a snapshot of the page so a
+// refused write is never mistaken for a save there.
 //
 // This program is free software: you can redistribute it and/or modify it under
 // the terms of the GNU General Public License as published by the Free Software
@@ -97,6 +100,8 @@ const STORE_SOUND_TOOL = 'soundTool'
 const STORE_LOOK_CACHE = 'lookCache'
 /** Set once the settings page has been filled from the store: from then on the page leads at session.start. */
 const STORE_PAGE_SYNCED = 'settingsPageSynced'
+// The settings page as Facet last saw it, by field: a row that differs from it was saved there.
+const STORE_PAGE_SEEN = 'settingsPageSeen'
 
 const DEFAULT_PARTS: Parts = { hud: true, pets: true, spinner: true, fold: true, toolrows: true, pet: DEFAULT_PET_MODE }
 
@@ -579,18 +584,53 @@ async function storeSettings($: EngineInterface, patch: Partial<Settings>): Prom
 export async function writeSettingsPage($: EngineInterface): Promise<boolean> {
   const rows = await settingsPageRows($)
   const settings = await storedSettings($)
+  const seen: Record<string, unknown> = {}
   let allWritten = true
 
   for (const [field, row] of rows) {
+    seen[field] = row.value
     if (row.value === settings[field]) continue
     const result = await $.config.set({ key: row.key, value: settings[field] }).catch((error: unknown) => ({ deny: String(error) }))
 
-    if (result.deny !== undefined) {
+    if (result.deny === undefined) {
+      seen[field] = settings[field]
+    } else {
       allWritten = false
       $.ui.log(`Facet: settings page kept its ${field}: ${result.deny}`)
     }
   }
+  // What the page now holds: a refused row keeps its old value, so it never reads as saved there.
+  if (rows.size > 0) await $.store.set(STORE_PAGE_SEEN, seen)
   return allWritten
+}
+
+/**
+ * Copies into the store what was saved on the settings page since Facet last saw it: a row that
+ * differs from that snapshot. With no snapshot yet (a page filled by an older build), a row that
+ * differs from the store counts. Only once the page was first filled, so its defaults never win.
+ * Resolves whether the store changed.
+ */
+async function pullSettingsPage($: EngineInterface): Promise<boolean> {
+  if ((await $.store.get(STORE_PAGE_SYNCED).catch(() => undefined)) !== true) return false
+  const rows = await settingsPageRows($)
+
+  if (rows.size === 0) return false
+  const stored = await storedSettings($)
+  const snapshot = await $.store.get(STORE_PAGE_SEEN).catch(() => undefined)
+  const seen: Record<string, unknown> = typeof snapshot === 'object' && snapshot !== null ? { ...snapshot } : { ...stored }
+  const saved: Record<string, unknown> = {}
+
+  for (const [field, row] of rows) {
+    if (row.value !== seen[field]) saved[field] = row.value
+    seen[field] = row.value
+  }
+  const page = pageSettings(saved)
+  const changed = changedKeys(page, stored)
+
+  if (Object.keys(saved).length > 0 || typeof snapshot !== 'object' || snapshot === null) await $.store.set(STORE_PAGE_SEEN, seen)
+  if (changed.length === 0) return false
+  await storeSettings($, Object.fromEntries(changed.map(key => [key, page[key]])))
+  return true
 }
 
 /**
@@ -600,21 +640,21 @@ export async function writeSettingsPage($: EngineInterface): Promise<boolean> {
  * store changed, so the caller applies the look again.
  */
 async function syncSettingsPage($: EngineInterface): Promise<boolean> {
-  const rows = await settingsPageRows($)
-
-  if (rows.size === 0) return false
   if ((await $.store.get(STORE_PAGE_SYNCED).catch(() => undefined)) !== true) {
-    if (await writeSettingsPage($)) await $.store.set(STORE_PAGE_SYNCED, true)
+    if ((await settingsPageRows($)).size > 0 && (await writeSettingsPage($))) await $.store.set(STORE_PAGE_SYNCED, true)
     return false
   }
-  const values: Record<string, unknown> = {}
+  return pullSettingsPage($)
+}
 
-  for (const [field, row] of rows) values[field] = row.value
-  const page = pageSettings(values)
-  const changed = changedKeys(page, await storedSettings($))
-
-  if (changed.length === 0) return false
-  await storeSettings($, Object.fromEntries(changed.map(key => [key, page[key]])))
+/**
+ * In a running session: the page reads what was just saved there, so Facet follows it without a
+ * new session. Run before /facet's own change or a pane press, and when a prompt is sent or the settings pane opens.
+ * Resolves whether anything changed (the look is then applied again).
+ */
+export async function followSettingsPage($: EngineInterface): Promise<boolean> {
+  if (!(await pullSettingsPage($).catch(() => false))) return false
+  await apply($)
   return true
 }
 
@@ -631,6 +671,8 @@ async function playSlashTheater($: EngineInterface, cmd: string, now: number): P
 
 /** /facet, then the settings page brought in step with what it changed: what the command's hook runs. */
 export async function facetCommand($: EngineInterface, args: string): Promise<{ text: string }> {
+  // What was saved on the page comes in first, so the write-back below never undoes it.
+  await followSettingsPage($)
   const result = await runFacetCommand($, args)
 
   await writeSettingsPage($).catch(() => false)
@@ -851,6 +893,8 @@ export const register: Register = (on, options) => {
     if ((await read($, phase)) === 'error') {
       await update($, phase, () => 'idle' as Phase)
     }
+    // Settings saved on the plugin's settings page since the last look take effect now.
+    await followSettingsPage($)
     const rawCmd = e.command?.name ?? (/^\/([a-z0-9-]+)/i.exec(e.text.trimStart())?.[1] ?? '')
     const cmd = rawCmd.toLowerCase()
     if (await playSlashTheater($, cmd, now)) {
@@ -1065,6 +1109,9 @@ export const register: Register = (on, options) => {
         activity: bumpActivity(l),
       }))
     }
+    // Opening the settings pane shows what was saved on the plugin's settings page meanwhile.
+    // (Not on draw: a render hook only reads.)
+    if (e.id === SETTINGS_PANE) await followSettingsPage($)
 
     return next(e)
   })

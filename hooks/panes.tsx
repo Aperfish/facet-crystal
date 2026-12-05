@@ -20,6 +20,7 @@
 // applied as one batch, and a lenient import that also reads the older format and Prism's own.
 // Modified 2026-12-05: buttons call /facet's handler directly; $.command.run skipped it.
 // Modified 2026-12-05: a batch writes the plugin's settings page once, after its last command.
+// Modified 2026-12-05: a press first takes in what was saved on that page since the pane drew.
 
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderElement, RenderInput } from 'claude-code'
@@ -29,9 +30,9 @@ import { EMPTY_TELEMETRY, formatTokens, ringSvg } from './hud.js'
 import { DEFAULT_LOOK, LOOKS, MODES } from './palettes.js'
 import { SETTINGS_PANE, SETTINGS_TITLE, USAGE_PANE, USAGE_TITLE } from './panes-ids.js'
 // /facet's own handler, called directly: the engine skips a plugin's own hooks on that plugin's
-// own $.command.run, so a button sent through it reached no Facet handler. (A cycle, safe: it
-// is only called from a press, long after both modules have loaded.)
-import { runFacetCommand, writeSettingsPage } from './register'
+// own $.command.run, so a button sent through it reached no Facet handler. (A cycle, safe: these
+// are only called from a press, long after both modules have loaded.)
+import { followSettingsPage, runFacetCommand, writeSettingsPage } from './register'
 import {
   commandsFor,
   exportConfig,
@@ -376,7 +377,9 @@ async function drawUsage($: EngineInterface, e: PaneInput) {
  * Prism's applyBatch: every changed key of `patch` through /facet's handler, in the table's order,
  * then one redraw. Returns how many keys it changed.
  */
-async function applyPatch($: EngineInterface, patch: Partial<Settings>, current: Settings): Promise<number> {
+async function applyPatch($: EngineInterface, patch: Partial<Settings>, drawn: Settings): Promise<number> {
+  // A value saved on the plugin's settings page since the pane drew comes in first.
+  const current = (await followSettingsPage($)) ? await currentSettings($) : drawn
   const commands = commandsFor(patch, current)
 
   for (const args of commands) {

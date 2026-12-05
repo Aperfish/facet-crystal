@@ -47,6 +47,9 @@ function engine(on, { stored = {}, pageValues = {}, deny = [], rows: withRows = 
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('ui.log', () => ({ value: undefined }))
   on('ui.toast', () => ({ value: undefined }))
+  on('clock.now', () => ({ value: 0 }))
+  on('prompt.submit', (_, e) => ({ text: e.text }))
+  on('ui.open', () => ({ value: undefined }))
   if (withRows) {
     on('config.list', () => ({
       value: [
@@ -173,5 +176,74 @@ test('a pane preset writes the page once, after its last command', async ($, on)
   await ui.press({ key: 'preset-eco' })
   expect(box.get('aura')).toBe(0)
   expect(sets).toEqual([['aura', 0], ['motion', false], ['pets', false]])
+  await ui.unmount()
+})
+
+// ── Saved on the page while a session runs ─────────────────────────────────
+
+const SEND = { text: 'hello', attachments: [] }
+
+test('a value saved on the page mid-session takes effect when the next prompt is sent', async ($, on) => {
+  const { box, states, sets, pageNow } = engine(on, { stored: { settingsPageSynced: true } })
+
+  await $.session.start(START)
+  pageNow.accent = 'amber'
+  pageNow.pets = false
+  await $.prompt.submit(SEND)
+  expect(box.get('accent')).toBe('amber')
+  expect(states.get('parts').value).toMatchObject({ pets: false })
+  // Nothing is written back: the page already holds it.
+  expect(sets).toEqual([])
+})
+
+test('a /facet command after a page save keeps the page value instead of writing the old one back', async ($, on) => {
+  const { box, sets, pageNow } = engine(on, { stored: { settingsPageSynced: true } })
+
+  await $.session.start(START)
+  pageNow.accent = 'amber'
+  await $.command.run({ command: 'facet', args: 'glass 60' })
+  expect(box.get('accent')).toBe('amber')
+  expect(box.get('glass')).toBe(60)
+  expect(sets).toEqual([['glass', 60]])
+  expect(pageNow.accent).toBe('amber')
+})
+
+test('a write the page refused is not mistaken for a value saved there', async ($, on) => {
+  const { box, pageNow } = engine(on, { stored: { settingsPageSynced: true }, deny: ['accent'] })
+
+  await $.session.start(START)
+  await $.command.run({ command: 'facet', args: 'accent iris' })
+  expect(pageNow.accent).toBe('follow')
+  await $.prompt.submit(SEND)
+  // The page still differs from the store, but it never changed: the /facet choice stands.
+  expect(box.get('accent')).toBe('iris')
+})
+
+test('before the first fill nothing is pulled, so the page defaults never win', async ($, on) => {
+  const { box, pageNow } = engine(on, { stored: { accent: 'amber' }, rows: true, deny: ['accent'] })
+
+  await $.session.start(START)
+  pageNow.glass = 70
+  await $.prompt.submit(SEND)
+  expect(box.get('accent')).toBe('amber')
+  expect(box.get('glass')).toBeUndefined()
+})
+
+test('opening the settings pane brings in a page save, and a press after another one still wins', async ($, on) => {
+  const { box, sets, pageNow } = engine(on, { stored: { settingsPageSynced: true } })
+
+  await $.session.start(START)
+  pageNow.look = 'warm'
+  await $.command.run({ command: 'facet', args: 'settings' })
+  const ui = await $.ui.mount(PANE)
+
+  expect(box.get('look')).toBe('warm')
+  expect((await ui.find({ type: 'Button', key: 'seg-look-warm' }))?.props.variant).toBe('primary')
+  // Saved on the page after the pane drew, then the pane's own choice of the same field.
+  pageNow.accent = 'amber'
+  await ui.press({ key: 'seg-accent-follow' })
+  expect(box.get('accent')).toBe('follow')
+  expect(pageNow.accent).toBe('follow')
+  expect(sets).toEqual([['accent', 'follow']])
   await ui.unmount()
 })
