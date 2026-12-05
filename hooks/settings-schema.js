@@ -336,7 +336,7 @@ export function importSummary(result, changed) {
  * The settings the plugin's settings page shows, in the pane's tab order. Desktop draws the
  * manifest's `userConfig` as Settings → Plugins → Facet → Settings, and `/config` as rows.
  */
-export const CONFIG_KEYS = SETTINGS_TABS.flatMap(tab => tab.keys).filter(key => !SETTINGS_SCHEMA[key].hidden)
+export const CONFIG_KEYS = SETTINGS_TABS.flatMap(tab => tab.keys).filter(key => key !== 'pet' && !SETTINGS_SCHEMA[key].hidden)
 
 function fieldDescription(spec) {
   if (spec.kind === 'enum') {
@@ -355,7 +355,7 @@ export function userConfigFields() {
     for (const key of tab.keys) {
       const spec = SETTINGS_SCHEMA[key]
 
-      if (spec.hidden) continue
+      if (key === 'pet' || spec.hidden) continue
       const field = {
         type: spec.kind === 'enum' ? 'string' : spec.kind === 'int' ? 'number' : 'boolean',
         title: `${tab.title} · ${spec.title}`,

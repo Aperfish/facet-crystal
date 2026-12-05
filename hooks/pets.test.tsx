@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Facet — a Claude Code desktop port of Obsidian Prism (https://github.com/RMvdesi/obsidian-prism)
 // Copyright (C) 2026 RMvdesi (Prism pointer interactions, idle duets, Clawd and cat pixel rigs, dual-mascot-rig.js)
-// Modified 2026-12-05: verify the shared and local companion paths without embedding original art.
 // Modified 2026-12-05: new tests for the pet stage fixes (cat wake clip, solo stage, runtime
 // cleanup, scheme-aware bubble ink), Facet's own Shard and Mochi clips and the extra bubbles.
 // @ts-nocheck: the test stubs answer only the fields the mod reads.
@@ -9,8 +8,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { CLEAN_NAMES, PIXEL_CLIPS as CLEAN, PIXEL_PALETTE as CLEAN_DARK, PIXEL_PALETTE_LIGHT as CLEAN_LIGHT } from './clean-pixels.js'
 import { FRAME_MS, homeStage, PetStage, stageSize } from './pets-stage'
-import { PIXEL_CLIPS as LOCAL_CLIPS, PIXEL_PALETTE as LOCAL_PALETTE } from './local-pet-pixels.js'
-import { LOCAL_PRISM_PETS } from './pet-mode.js'
+import { PIXEL_CLIPS as PRISM, PIXEL_PALETTE as PRISM_PALETTE } from './prism-pixels.js'
 import { leadSymbol, libraryFor, MAX_PET_RUNTIMES, petRuntimeCount, stagePropsOf, THINK_TILT_DEG, tiltRects, tonesFor, wakeClip } from './pet-touch'
 
 const BESIDE = {
@@ -57,6 +55,8 @@ function duetCues(stage: PetStage, ms: number) {
 test('a waking cat plays a clip it has; Clawd still stretches', () => {
   expect(wakeClip('cat')).toBe('wake')
   expect(wakeClip('clawd')).toBe('stretch')
+  expect(PRISM.cat.wake.frames.length).toBeGreaterThan(0)
+  expect(PRISM.clawd.stretch.frames.length).toBeGreaterThan(0)
   expect(CLEAN.cat.wake.frames.length).toBeGreaterThan(0)
   expect(CLEAN.clawd.stretch.frames.length).toBeGreaterThan(0)
 })
@@ -137,11 +137,12 @@ test('Shard and Mochi cover every clip the stage plays, in bounds and in their o
   expect(luminance(CLEAN_LIGHT[cyan])).toBeLessThan(luminance(CLEAN_DARK[cyan]))
 })
 
-test('the original library is used only with local art', () => {
-  expect(libraryFor('prism').clips).toBe(LOCAL_PRISM_PETS ? LOCAL_CLIPS : CLEAN)
-  expect(libraryFor('clawd').palette).toBe(LOCAL_PRISM_PETS ? LOCAL_PALETTE : CLEAN_DARK)
+test('duo draws the clean library, the others keep Prism\'s pair', () => {
+  expect(libraryFor('prism').clips).toBe(PRISM)
+  expect(libraryFor('clawd').palette).toBe(PRISM_PALETTE)
   expect(libraryFor('duo').clips).toBe(CLEAN)
   expect(libraryFor('duo', 'light').palette).toBe(CLEAN_LIGHT)
+  expect(libraryFor('duo').clean).toBe(true)
 })
 
 test('Prism\'s spark, note, vein and sweat ride the leads they belong to', () => {

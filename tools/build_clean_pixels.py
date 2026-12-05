@@ -2,8 +2,10 @@
 # Facet — a Claude Code desktop port of Obsidian Prism (https://github.com/RMvdesi/obsidian-prism)
 # Copyright (C) 2026 RMvdesi (the PixelClip format and clip names of Prism's companion stage)
 # Modified 2026-12-05: new generator for Facet's own companions, Shard (a prism crystal) and
-# Mochi (a purple cat). These clips contain original Facet artwork. Writes
-# hooks/clean-pixels.js in the PixelClip format the Client uses.
+# Mochi (a purple cat). Every pixel here is drawn fresh: Mochi reuses only the eyes, mouth and
+# legs Facet drew in tools/build_cat_sprites.py; its body, ears, tail and paws are new. No Clawd
+# pixels and nothing traced from Prism's art. Writes hooks/clean-pixels.js in the same PixelClip
+# format as hooks/prism-pixels.js.
 #
 # Run: python -I tools/build_clean_pixels.py hooks/clean-pixels.js
 import json

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Facet — a Claude Code desktop port of Obsidian Prism (https://github.com/RMvdesi/obsidian-prism)
 // Copyright (C) 2026 RMvdesi (Prism pointer interactions, idle duets, Clawd and cat pixel rigs, dual-mascot-rig.js)
-// Modified 2026-12-05: load the original companion art only from a local test copy.
 // Modified 2026-12-05: capture gestures in one stationary BesidePrompt Client and render pixel
 // sprites directly as transparent positioned Boxes without an AbovePrompt backing card.
 // Modified 2026-12-05: play Prism's dangle and flat frames on the Client clock.
@@ -18,8 +17,8 @@ import type { ClientModule, RenderElement } from 'claude-code'
 import type { Pet, PetId, StageFrame } from '../types'
 import { FRAME_MS, isStageDuet, PET_IDS, PetStage } from './pets-stage'
 import type { CatBubble, StageCue, StageProps } from './pets-stage'
-import { PIXEL_CLIPS, PIXEL_PALETTE } from './local-pet-pixels.js'
-import type { CatPixelClip, ClawdPixelClip, PixelClip } from './clean-pixels.js'
+import { PIXEL_CLIPS, PIXEL_PALETTE } from './prism-pixels.js'
+import type { CatPixelClip, ClawdPixelClip, PixelClip } from './prism-pixels.js'
 import { PIXEL_CLIPS as CLEAN_CLIPS, PIXEL_PALETTES as CLEAN_PALETTES } from './clean-pixels.js'
 
 export type PetScheme = 'light' | 'dark'
@@ -55,9 +54,9 @@ export function wakeClip(id: PetId): 'stretch' | 'wake' {
 type ClipTable = Readonly<Record<string, PixelClip>>
 type Library = { clips: { readonly clawd: ClipTable; readonly cat: ClipTable }; palette: readonly string[]; clean: boolean }
 
-/** Use Facet's Shard and Mochi unless a local build supplies the original art. */
+/** Prism's own pair by default; 'duo' draws Facet's own Shard (clawd slot) and Mochi (cat slot). */
 export function libraryFor(petMode: Pet, scheme: PetScheme = 'dark'): Library {
-  if (petMode === 'duo' || PIXEL_CLIPS === null) return { clips: CLEAN_CLIPS, palette: CLEAN_PALETTES[scheme], clean: true }
+  if (petMode === 'duo') return { clips: CLEAN_CLIPS, palette: CLEAN_PALETTES[scheme], clean: true }
   return { clips: PIXEL_CLIPS, palette: PIXEL_PALETTE, clean: false }
 }
 
@@ -346,7 +345,7 @@ function resolveActorPose(
   dozeMs: number,
   moving: boolean,
   motionReduced: boolean,
-  clips: Library['clips'],
+  clips: Library['clips'] = PIXEL_CLIPS,
 ): { clipName: string; clipElapsed: number; propKey: string; liftPx: number; mirror: boolean } {
   if (moving) {
     return { clipName: 'dangle', clipElapsed: now, propKey: '', liftPx: 0, mirror: false }

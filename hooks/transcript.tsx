@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Facet — a Claude Code desktop port of Obsidian Prism (https://github.com/RMvdesi/obsidian-prism)
 // Copyright (C) 2026 RMvdesi (long code-block fold, host-workbench-enhancer.js; crystal status marks, style.css)
-// Modified 2026-12-05: use Facet's redistributable companions as the fallback.
 // Modified 2026-12-04: Prism's fold pill for long code blocks, drawn on the
 // AssistantMessage render site of the Claude Code mod API: a reply's fenced
 // block of 48 lines or more gets a `折叠 (N行)` pill that folds it to its first
@@ -24,7 +23,6 @@ import type { Register } from 'claude-code'
 
 import type { Lead, Palette, Parts } from '../types'
 import {
-  dotSvg,
   elapsed,
   fenceText,
   FOLD_ACCENT,
@@ -36,7 +34,17 @@ import {
   outputText,
   remember,
 } from './transcript-fold.js'
-import { SPECTRUM } from './hud.js'
+import {
+  extractStepItems,
+  isBackgroundWaitTool,
+  isSilentTaskTool,
+  ringAlt,
+  ringAnimated,
+  statusRingSvg,
+  stepRingState,
+  summarizeSteps,
+} from './status-ring.js'
+import type { RingState, RingVariant } from './status-ring.js'
 import { STORE_MENU } from './settings-schema.js'
 
 /** The same parts atom as register.tsx's; `fold` and `toolrows` switch these decorations. */
@@ -46,10 +54,11 @@ const parts = atom({ plugin: 'facet', key: 'parts' } as const, {
   spinner: true,
   fold: true,
   toolrows: true,
-  pet: 'duo',
+  pet: 'prism',
 } as Parts)
 
 const palette = atom({ plugin: 'facet', key: 'palette' } as const, 'obsidian' as Palette)
+const waitingBg = atom({ plugin: 'facet', key: 'waitingBg' } as const, false)
 const NO_ACTOR = { kind: null, at: 0, beat: 0, n: 0 }
 const lead = atom({ plugin: 'facet', key: 'lead' } as const, { clawd: NO_ACTOR, cat: NO_ACTOR } as Lead, { shape: 'pets-2' })
 
@@ -60,7 +69,6 @@ const opened = new Set<string>()
 /** When each tool call started and ended, by tool-use id; capped. */
 const timing = new Map<string, { start: number; end?: number }>()
 const TIMING_CAP = 400
-const ERROR = '#e5534b'
 
 async function isOn($: EngineInterface, key: 'fold' | 'toolrows'): Promise<boolean> {
   return (await read($, parts))[key] !== false
@@ -78,32 +86,32 @@ function took(id: string | undefined): number | undefined {
   return t?.end === undefined ? undefined : t.end - t.start
 }
 
-/** The dot's color: amber while running, the palette's blue or terracotta when done, red on error. */
-function dotColor(tone: Palette, state: 'running' | 'done' | 'error'): string {
-  const spectrum = SPECTRUM[tone] ?? SPECTRUM.obsidian
-
-  return state === 'error' ? ERROR : state === 'running' ? spectrum[3] : spectrum[0]
-}
-
 /** A fold bar button's hover: its own group, lit in the palette's accent at full strength. */
 function foldHover(tone: Palette, id: string) {
   return { scope: hoverScope(id), color: FOLD_ACCENT[tone] ?? FOLD_ACCENT.obsidian, dimColor: false }
 }
 
-/**
- * The status dot's Svg props. While running it breathes: drawn in the sandboxed frame
- * (`isInteractive`), where a surface runs the drawing's CSS animation.
- */
-function dotProps(tone: Palette, state: 'running' | 'done' | 'error') {
-  const isRunning = state === 'running'
-
+/** Status ring Svg props: animated states use a sandboxed frame so CSS keyframes run on desktop. */
+function ringProps(state: RingState, opts?: { variant?: RingVariant }) {
   return {
-    source: dotSvg(dotColor(tone, state), isRunning),
-    alt: isRunning ? 'running' : state === 'error' ? 'failed' : 'done',
-    width: 10,
-    height: 10,
-    ...(isRunning ? { isInteractive: true } : {}),
+    source: statusRingSvg(state, { size: 16, palette: 'warm', ...(opts?.variant ? { variant: opts.variant } : {}) }),
+    alt: ringAlt(state),
+    width: 16,
+    height: 16,
+    ...(ringAnimated(state) ? { isInteractive: true } : {}),
   }
+}
+
+/** Resolve a standalone ToolUse row's ring state, distinguishing foreground execution from background wait. */
+function toolRowState(
+  props: { tool: string; input: unknown; isRunning: boolean; isErrored: boolean; isInterrupted: boolean },
+): RingState {
+  if (props.isErrored || props.isInterrupted) return 'error'
+  if (props.isRunning) {
+    return isBackgroundWaitTool(props.tool, props.input) ? 'waiting' : 'running'
+  }
+
+  return 'done'
 }
 
 export const register: Register = on => {
@@ -209,21 +217,22 @@ export const register: Register = on => {
     return <Box flexDirection="column">{drawn}</Box>
   })
 
-  // A tool row: Prism's crystal dot before it, the call's time after it.
+  // A tool row: Prism's status ring before it, the call's time after it.
+  // Silent task-bookkeeping calls pass straight through so no orphan ring floats above Desktop's native task card.
   on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
-    if (e.surface !== 'desktop' || !(await isOn($, 'toolrows'))) {
+    if (e.surface !== 'desktop' || !(await isOn($, 'toolrows')) || isSilentTaskTool(e.props.tool)) {
       return next(e)
     }
     const row = await next(e)
-    const tone = await read($, palette)
     const { Box, Svg, Text } = $.ui.resolve(e)
-    const state = e.props.isErrored || e.props.isInterrupted ? 'error' : e.props.isRunning ? 'running' : 'done'
+    const state = toolRowState(e.props)
+    const variant = state === 'running' && e.props.tool === 'Agent' ? 'subagent' : undefined
     const ms = e.props.isRunning ? undefined : took(e.props.tool_use_id)
 
     return (
       <Box flexDirection="row" alignItems="flex-start" gap={1}>
         <Box flexShrink={0}>
-          <Svg {...dotProps(tone, state)} />
+          <Svg {...ringProps(state, variant ? { variant } : undefined)} />
         </Box>
         <Box flexGrow={1} flexShrink={1} flexDirection="column">
           {row}
@@ -237,23 +246,37 @@ export const register: Register = on => {
     )
   })
 
-  // A folded run of calls: the dot follows the group, the badge sums its calls.
+  // A folded run of calls: the ring follows the group, the badge sums its calls.
   on('ui.render', { component: 'ToolGroup' }, async ($, e, next) => {
-    if (e.surface !== 'desktop' || e.props.isExpanded || !(await isOn($, 'toolrows'))) {
+    if (
+      e.surface !== 'desktop' ||
+      e.props.isExpanded ||
+      !(await isOn($, 'toolrows')) ||
+      (e.props.calls.length > 0 && e.props.calls.every(call => isSilentTaskTool(call.tool)))
+    ) {
       return next(e)
     }
     const row = await next(e)
-    const tone = await read($, palette)
+    const isWaitingBg = await read($, waitingBg)
     const { Box, Svg, Text } = $.ui.resolve(e)
     const failed = e.props.calls.some(call => call.isErrored || call.isInterrupted)
-    const state = failed ? 'error' : e.props.isActive ? 'running' : 'done'
+    let state: RingState = 'done'
+    if (failed) {
+      state = 'error'
+    } else if (e.props.isActive) {
+      const runningCalls = e.props.calls.filter(call => call.isRunning)
+      const isGroupWaiting =
+        (runningCalls.length > 0 && runningCalls.every(call => isBackgroundWaitTool(call.tool, call.input))) ||
+        (runningCalls.length === 0 && isWaitingBg)
+      state = isGroupWaiting ? 'waiting' : 'running'
+    }
     const times = e.props.calls.map(call => took(call.tool_use_id))
     const total = times.every(t => t !== undefined) ? times.reduce((a, b) => a + (b ?? 0), 0) : undefined
 
     return (
       <Box flexDirection="row" alignItems="flex-start" gap={1}>
         <Box flexShrink={0}>
-          <Svg {...dotProps(tone, state)} />
+          <Svg {...ringProps(state)} />
         </Box>
         <Box flexGrow={1} flexShrink={1} flexDirection="column">
           {row}
@@ -267,8 +290,45 @@ export const register: Register = on => {
     )
   })
 
-  // Long Bash output: folded to its first lines until the person opens it.
+  // Step-plan checklist card (TodoWrite / TaskList) and long-output fold.
   on('ui.render', { component: 'ToolResult' }, async ($, e, next) => {
+    if (e.surface === 'desktop' && !e.props.isErrored && (await isOn($, 'toolrows'))) {
+      const steps = extractStepItems(e.props.tool, e.props.output)
+      if (steps !== null && steps.length > 0) {
+        const isWaitingBg = await read($, waitingBg)
+        const summary = summarizeSteps(steps, isWaitingBg)
+        const { Box, Svg, Text } = $.ui.resolve(e)
+
+        return (
+          <Box key="facet-step-plan-wrap" flexDirection="column" gap={1}>
+            <Box key="facet-step-plan-head" flexDirection="row" alignItems="center" gap={1}>
+              <Svg {...ringProps(summary.state)} />
+              <Text dimColor tabular>{`${summary.completed}/${summary.total} steps`}</Text>
+            </Box>
+            <Box key="facet-step-plan" flexDirection="column" borderStyle="round" borderColor="border" paddingX={1}>
+              {steps.map((item, i) => {
+                const state = stepRingState(item, isWaitingBg)
+
+                return (
+                  <Box key={`facet-step-${i}`} flexDirection="row" alignItems="center" gap={1}>
+                    <Box flexShrink={0}>
+                      <Svg {...ringProps(state)} />
+                    </Box>
+                    <Text
+                      dimColor={item.status === 'completed'}
+                      weight={item.status === 'in_progress' ? 'medium' : 'regular'}
+                    >
+                      {item.label}
+                    </Text>
+                  </Box>
+                )
+              })}
+            </Box>
+          </Box>
+        )
+      }
+    }
+
     const found =
       e.surface === 'desktop' && (await isOn($, 'fold')) ? outputText(e.props.tool, e.props.output) : null
     const cut = found === null ? null : foldOutput(found.text)

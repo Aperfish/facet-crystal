@@ -8,6 +8,11 @@
 // Modified 2026-12-05: page colors follow the palettes' deeper surface-0.
 // Modified 2026-12-05: fixed-scheme scenes (obsidian-dark, obsidian-light, warm-dark,
 // warm-light) that never flip with prefers-color-scheme, for looks that pin a mode.
+// Modified 2026-12-05: wallpaper scenes (wall, wall-dark, wall-light), composed by
+// wallpaper.js around a picture vectorized on the user's machine, with the palette's
+// own scene in their place when there is no picture.
+
+import { composeWallpaper } from './wallpaper.js'
 
 /** Per palette: page color by mode, the prism spectrum and the glow core. */
 const SCENES = {
@@ -40,6 +45,19 @@ export const PINNED_SCENES = FOLLOW_SCENES.flatMap(palette => [`${palette}-dark`
 /** Every scene this mod draws, as `sceneSvg` takes it (the Backdrop's scene less `facet-`). */
 export const SCENE_NAMES = [...FOLLOW_SCENES, ...PINNED_SCENES]
 
+/** The wallpaper scenes: `wall` follows the app's mode, the others pin one. */
+export const WALL_SCENES = ['wall', 'wall-dark', 'wall-light']
+
+/** Whether a Backdrop scene name (with or without `facet-`) is a wallpaper scene. */
+export function isWallScene(name) {
+  return WALL_SCENES.includes(String(name).replace(/^facet-/, ''))
+}
+
+/** The Backdrop scene for the wallpaper and a pinned mode, or the following one for 'auto'. */
+export function wallSceneFor(scheme) {
+  return scheme === 'dark' || scheme === 'light' ? `facet-wall-${scheme}` : 'facet-wall'
+}
+
 /** The Backdrop scene for a palette and a pinned mode, or the following one for 'auto'. */
 export function sceneFor(palette, scheme) {
   const base = Object.hasOwn(SCENES, palette) ? palette : 'obsidian'
@@ -66,8 +84,28 @@ function modeRules(s, mode) {
 .edge { opacity: 0.9; animation: breathe 18s ease-in-out infinite alternate-reverse; }`
 }
 
-/** The scene's SVG markup, or undefined for a name this mod does not draw. */
-export function sceneSvg(name) {
+/**
+ * A wallpaper scene: the picture composed with its settings over the palette's page, or
+ * the palette's own scene in the same mode when there is no picture or it would be refused.
+ */
+function wallSvg(name, wall) {
+  const scheme = name === 'wall' ? 'auto' : name.slice('wall-'.length)
+  const palette = typeof wall?.palette === 'string' && Object.hasOwn(SCENES, wall.palette) ? wall.palette : 'obsidian'
+  const s = SCENES[palette]
+  const composed =
+    typeof wall?.svg === 'string'
+      ? composeWallpaper(wall.svg, wall.settings, { scheme, pageDark: s.dark, pageLight: s.light })
+      : undefined
+
+  return composed ?? sceneSvg(scheme === 'auto' ? palette : `${palette}-${scheme}`)
+}
+
+/**
+ * The scene's SVG markup, or undefined for a name this mod does not draw. A wallpaper
+ * scene takes `wall`: the vectorized picture, its settings and the palette for the page.
+ */
+export function sceneSvg(name, wall) {
+  if (WALL_SCENES.includes(name)) return wallSvg(name, wall)
   const match = /^([a-z]+)(?:-(dark|light))?$/.exec(String(name))
   const s = match === null ? undefined : Object.hasOwn(SCENES, match[1]) ? SCENES[match[1]] : undefined
   if (s === undefined) return undefined

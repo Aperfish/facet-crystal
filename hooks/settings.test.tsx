@@ -7,6 +7,7 @@
 // @ts-nocheck: the test stubs answer only the fields the mod reads.
 
 import { expect, test } from 'claude-code/testing'
+import { LOCAL_PRISM_PETS } from './pet-mode.js'
 
 import { withValue } from './panes-math.js'
 import {
@@ -96,7 +97,7 @@ test('sanitize reads values the lenient way Prism does', () => {
   expect(sanitize('menu', 'off')).toEqual({ valid: true, value: false })
   expect(sanitize('aura', '35')).toEqual({ valid: true, value: 35 })
   expect(sanitize('glass', '40%')).toEqual({ valid: true, value: 40 })
-  expect(sanitize('pet', 'prism')).toEqual({ valid: true, value: 'duo' })
+  expect(sanitize('pet', 'prism')).toEqual({ valid: true, value: LOCAL_PRISM_PETS ? 'prism' : 'duo' })
 
   expect(sanitize('glass', 95).valid).toBe(false)
   expect(sanitize('blur', 2.5).valid).toBe(false)
@@ -212,7 +213,7 @@ test('a sub-tab is kept in the store and comes back the next time the pane opens
   const again = await $.ui.mount(PANE)
   expect((await again.find({ key: 'tab-interaction' }))?.props.variant).toBe('primary')
   expect(await again.find({ key: 'toggle-pets' })).toBeDefined()
-  expect(await again.find({ key: 'seg-pet' })).toBeUndefined()
+  expect(Boolean(await again.find({ key: 'seg-pet' }))).toBe(LOCAL_PRISM_PETS)
   await again.unmount()
 })
 

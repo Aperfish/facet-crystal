@@ -6,6 +6,8 @@
 // Modified 2026-12-05: the usage pane's main/subagent token books and tok/s history.
 // Modified 2026-12-05: time to first token and the rate-limit windows' reset times.
 // Modified 2026-12-05: the usage books' streamed output and time.
+// Modified 2026-12-05: another mod's backdrop, which Facet dresses (theme-examples).
+// Modified 2026-12-05: whether the conversation is still empty, for home-only ripples.
 
 /** The telemetry pill's figures (Obsidian Prism's composer HUD, ported). */
 export type Telemetry = {
@@ -45,6 +47,9 @@ export type UsageSplit = {
   streamOut?: number
   streamMs?: number
 }
+
+/** Another mod's backdrop Facet dresses instead of replacing: which mod set it, and its scene. */
+export type ExternalBackdrop = { plugin: string; scene: string }
 
 /** What the turn is doing, which the companions act out. */
 export type Phase = 'idle' | 'working' | 'done' | 'error' | 'look' | 'sleeping' | 'compacting'
@@ -105,6 +110,6 @@ export type Parts = { hud: boolean; pets: boolean; spinner: boolean; fold: boole
 
 declare module 'claude-code' {
   interface PluginState {
-    facet: { telemetry: Telemetry; phase: Phase; palette: Palette; parts: Parts; activeTools: number; prismWriting: boolean; lead: Shaped<Lead>; prismStage: StageFrame | null; usage: UsageSplit }
+    facet: { telemetry: Telemetry; phase: Phase; palette: Palette; parts: Parts; activeTools: number; prismWriting: boolean; waitingBg: boolean; lead: Shaped<Lead>; prismStage: StageFrame | null; usage: UsageSplit; externalBackdrop: ExternalBackdrop | null; homeScreen: boolean }
   }
 }

@@ -22,6 +22,10 @@
 // Modified 2026-12-05: a batch writes the plugin's settings page once, after its last command.
 // Modified 2026-12-05: a press first takes in what was saved on that page since the pane drew.
 // Modified 2026-12-06: the right-click entries follow the menu switch.
+// Modified 2026-12-06: the settings pane laid out again: a header with what is on and the usage
+// link, preset cards, a segmented tab bar, each tab in titled groups, theme cards two a line.
+// Modified 2026-12-06: colour in the settings pane: each group, preset and tab in a hue of its
+// own (glyph, heading, a faint wash and edge), gradient gems by the title and the presets.
 
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderElement, RenderInput } from 'claude-code'
@@ -413,6 +417,78 @@ async function currentSettings($: EngineInterface): Promise<Settings> {
   return settingsFrom(stored, await read($, parts))
 }
 
+/**
+ * The settings pane's own hues: mid tones that read on a dark and a light canvas alike. A
+ * group's glyph and heading take the hue; its card a faint wash and a half-clear edge of it.
+ */
+const HUES = {
+  iris: '#8b6cf0',
+  cobalt: '#4f8ef0',
+  teal: '#22a89a',
+  amber: '#e0a030',
+  rose: '#e2668f',
+  green: '#3fae6a',
+  orange: '#e8804a',
+  slate: '#8a8fa3',
+} as const
+type Hue = keyof typeof HUES
+/** The hue with an alpha, as #rrggbbaa. */
+const wash = (hue: Hue, alpha: string) => `${HUES[hue]}${alpha}`
+
+/** A small cut gem in a gradient from `from` to `to`, the pane's mark for a preset or the title. */
+function gemSvg(id: string, from: string, to: string, via?: string): string {
+  const stops = via === undefined
+    ? `<stop offset="0" stop-color="${from}"/><stop offset="1" stop-color="${to}"/>`
+    : `<stop offset="0" stop-color="${from}"/><stop offset="0.5" stop-color="${via}"/><stop offset="1" stop-color="${to}"/>`
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1">${stops}</linearGradient></defs><path d="M12 2.5 20.5 9 12 21.5 3.5 9Z" fill="url(#${id})"/><path d="M3.5 9h17M12 2.5 8.5 9 12 21.5 15.5 9Z" fill="none" stroke="#ffffff" stroke-opacity="0.5" stroke-width="0.9" stroke-linejoin="round"/></svg>`
+}
+
+/** Each scene preset's hue and the second stop of its gem. */
+const PRESET_HUES: Record<PresetId, { hue: Hue; to: string }> = {
+  ultra: { hue: 'iris', to: '#4fc3f0' },
+  focus: { hue: 'cobalt', to: '#7fb2ff' },
+  eco: { hue: 'green', to: '#b5e06a' },
+}
+
+/** What each scene preset turns on, as a caption under its button. */
+const PRESET_HINTS: Record<PresetId, string> = {
+  ultra: '流动光晕 · 60 帧 · 桌宠',
+  focus: '静态 · 淡光晕 · 无桌宠',
+  eco: '无动效 · 无光晕 · 30 帧',
+}
+
+/** Each tab's settings split into titled groups; a key a tab gains later lands in 其他. */
+type Group = { title: string; hue: Hue; glyph: string; keys: readonly SettingKey[] }
+const TAB_GROUPS: Partial<Record<TabId, readonly Group[]>> = {
+  appearance: [
+    { title: '主题', hue: 'iris', glyph: '◆', keys: ['look'] },
+    { title: '色彩', hue: 'rose', glyph: '◐', keys: ['accent', 'rim'] },
+    { title: '光晕与形状', hue: 'amber', glyph: '✦', keys: ['aura', 'corner'] },
+    { title: '动效', hue: 'teal', glyph: '∿', keys: ['motion', 'fps'] },
+    { title: '磨砂玻璃', hue: 'cobalt', glyph: '❖', keys: ['glass', 'blur'] },
+  ],
+  interaction: [
+    { title: '桌宠', hue: 'orange', glyph: '✿', keys: ['pets', 'pet'] },
+    { title: '对话', hue: 'cobalt', glyph: '❞', keys: ['spinner', 'fold', 'toolrows'] },
+    { title: '入口', hue: 'iris', glyph: '☰', keys: ['menu'] },
+  ],
+  modules: [
+    { title: '底部统计', hue: 'teal', glyph: '▤', keys: ['hud'] },
+    { title: '提示音', hue: 'amber', glyph: '♪', keys: ['sound', 'soundTool'] },
+  ],
+}
+/** The tab bar's glyphs, in the hue of the tab's first group. */
+const TAB_MARKS: Record<TabId, { glyph: string; hue: Hue }> = {
+  appearance: { glyph: '◆', hue: 'iris' },
+  interaction: { glyph: '✿', hue: 'orange' },
+  modules: { glyph: '▤', hue: 'teal' },
+  about: { glyph: 'ⓘ', hue: 'slate' },
+}
+
+/** A look's name without Prism's "(auto)": its card says it follows the system. */
+const lookName = (label: string) => label.replace(/ \(auto\)$/, '')
+
 async function drawSettings($: EngineInterface, e: PaneInput) {
   const elements = $.ui.resolve(e)
   const { Box, Button, Input, Select, Text } = elements
@@ -421,34 +497,36 @@ async function drawSettings($: EngineInterface, e: PaneInput) {
     Svg === undefined ? <Box key={key} /> : <Svg key={key} source={source} alt={alt} width={width} height={height} />
   const current = await currentSettings($)
   const tab = tabOf(await $.store.get(STORE_TAB).catch(() => undefined))
+  const lookLabel = LOOKS[current.look as keyof typeof LOOKS].label
 
   if (e.props.placement === 'widget') {
-    return <Text weight="semibold">{`Facet · ${LOOKS[current.look as keyof typeof LOOKS].label}`}</Text>
+    return <Text weight="semibold">{`Facet · ${lookLabel}`}</Text>
   }
   const set = (key: SettingKey, value: SettingValue) => applyPatch($, { [key]: value }, current)
   const pickTab = async (id: TabId) => {
     await $.store.set(STORE_TAB, id)
     await $.ui.invalidate('ui.render')
   }
+  const optionLabel = (key: SettingKey) =>
+    SETTINGS_SCHEMA[key].options?.find(([v]) => v === current[key])?.[1] ?? String(current[key])
 
-  /** Prism's row: title and description, then its control (a switch, a row of segments or a select). */
-  const row = (key: SettingKey) => {
+  /** The control of one setting: a switch, a select, the theme cards or a row of segments. */
+  const control = (key: SettingKey): RenderElement => {
     const spec = SETTINGS_SCHEMA[key]
     const value = current[key]
-    const note = key === 'soundTool' && current.sound !== true ? `${spec.desc}（提示音现在是关的）` : spec.desc
-    let control: RenderElement
 
     if (spec.control === 'switch') {
-      control = (
+      return (
         <Button key={`toggle-${key}`} variant={value === true ? 'primary' : 'secondary'} onPress={() => set(key, value !== true)}>
           {value === true ? '● 开' : '○ 关'}
         </Button>
       )
-    } else if (spec.control === 'select') {
+    }
+    if (spec.control === 'select') {
       const values = withValue((spec.options ?? []).map(([v]) => String(v)), String(value))
       const label = (v: string) => spec.options?.find(([o]) => String(o) === v)?.[1] ?? v
 
-      control = (
+      return (
         <Select
           key={`select-${key}`}
           label={spec.title}
@@ -457,106 +535,222 @@ async function drawSettings($: EngineInterface, e: PaneInput) {
           onSelect={v => set(key, Number(v))}
         />
       )
-    } else if (spec.control === 'looks') {
-      control = (
-        <Box key={`looks-${key}`} flexDirection="column">
+    }
+    if (spec.control === 'looks') {
+      // Theme cards, two a line: the swatches, the name, and whether it follows the system.
+      return (
+        <Box key={`looks-${key}`} flexDirection="row" flexWrap="wrap" gap={1}>
           {(Object.keys(LOOKS) as (keyof typeof LOOKS)[]).map(name => {
             const one = LOOKS[name]
             const modes = [one.dark, one.light].filter((m): m is keyof typeof MODES => m !== undefined)
+            const on = name === value
+            const kind = modes.length > 1 ? '随系统明暗' : one.dark !== undefined ? '固定暗色' : '固定亮色'
 
             return (
-              <Box key={`look-${name}`} flexDirection="row" alignItems="center" gap={1}>
-                {modes.map(m => pic(`swatch-${name}-${m}`, swatchSvg(MODES[m]), `${one.label} ${MODES[m].label}`, 44, 26))}
-                <Button key={`seg-look-${name}`} variant={name === value ? 'primary' : 'secondary'} onPress={() => set('look', name)}>
-                  {one.label}
+              <Box
+                key={`look-${name}`}
+                flexDirection="column"
+                gap="xs"
+                width="47%"
+                flexGrow={1}
+                minWidth={18}
+                borderStyle="round"
+                borderColor={on ? HUES.iris : 'border'}
+                {...(on ? { backgroundColor: wash('iris', '1f') } : { borderDimColor: true })}
+                padding="sm"
+              >
+                <Box key={`look-${name}-swatches`} flexDirection="row" gap="xs">
+                  {modes.map(m => pic(`swatch-${name}-${m}`, swatchSvg(MODES[m]), `${one.label} ${MODES[m].label}`, 52, 30))}
+                </Box>
+                <Button key={`seg-look-${name}`} variant={on ? 'primary' : 'secondary'} onPress={() => set('look', name)}>
+                  {lookName(one.label)}
                 </Button>
+                <Text key={`look-${name}-kind`} size="caption" {...(on ? { color: HUES.iris } : { dimColor: true })}>
+                  {on ? `${kind} · 使用中` : kind}
+                </Text>
               </Box>
             )
           })}
         </Box>
       )
-    } else {
-      // An int's off-grid value (an /facet aura 50, say) gets a segment of its own, so one is always lit.
-      const options = [...(spec.options ?? [])]
+    }
+    // An int's off-grid value (an /facet aura 50, say) gets a segment of its own, so one is always lit.
+    const options = [...(spec.options ?? [])]
 
-      if (!options.some(([v]) => v === value)) {
-        options.push([value, typeof value === 'number' ? `${value}%` : String(value)])
-        options.sort(([a], [b]) => (typeof a === 'number' && typeof b === 'number' ? a - b : 0))
-      }
-      control = (
-        <Box key={`seg-${key}`} flexDirection="row" flexWrap="wrap" gap={1}>
-          {options.map(([v, label]) => (
-            <Button key={`seg-${key}-${String(v)}`} variant={v === value ? 'primary' : 'secondary'} onPress={() => set(key, v)}>
-              {label}
-            </Button>
-          ))}
-        </Box>
-      )
+    if (!options.some(([v]) => v === value)) {
+      options.push([value, typeof value === 'number' ? `${value}%` : String(value)])
+      options.sort(([a], [b]) => (typeof a === 'number' && typeof b === 'number' ? a - b : 0))
     }
     return (
-      <Box key={`row-${key}`} flexDirection="column">
-        <Box key={`row-${key}-head`} flexDirection="row" flexWrap="wrap" justifyContent="space-between" alignItems="center" gap={1}>
-          <Box key={`row-${key}-text`} flexDirection="column" flexGrow={1}>
-            <Text key={`row-${key}-title`} weight="semibold">{spec.title}</Text>
-            <Text key={`row-${key}-desc`} dimColor>{note}</Text>
-          </Box>
-          {spec.control === 'switch' ? control : null}
-        </Box>
-        {spec.control === 'switch' ? null : control}
-      </Box>
-    )
-  }
-  const card = (key: string, children: RenderElement) => (
-    <Box key={key} flexDirection="column" gap={1} borderStyle="round" borderColor="border" paddingX={1}>
-      {children}
-    </Box>
-  )
-  const shownTab = SETTINGS_TABS.find(t => t.id === tab) ?? SETTINGS_TABS[0]
-  const keys = shownTab.keys.filter(key => !SETTINGS_SCHEMA[key].hidden)
-
-  return (
-    <Box flexDirection="column" gap={1} paddingX={1}>
-      {/* Prism's top deck: the scene presets, then the sub-tabs. */}
-      <Box key="presets" flexDirection="row" flexWrap="wrap" alignItems="center" gap={1}>
-        <Text key="presets-label" dimColor>场景预设</Text>
-        {(Object.keys(SCENE_PRESETS) as PresetId[]).map(id => (
-          <Button
-            key={`preset-${id}`}
-            variant={presetActive(current, id) ? 'primary' : 'secondary'}
-            onPress={() => applyPatch($, SCENE_PRESETS[id], current)}
-          >
-            {PRESET_LABELS[id]}
+      <Box key={`seg-${key}`} flexDirection="row" flexWrap="wrap" gap="xs">
+        {options.map(([v, label]) => (
+          <Button key={`seg-${key}-${String(v)}`} variant={v === value ? 'primary' : 'secondary'} onPress={() => set(key, v)}>
+            {label}
           </Button>
         ))}
       </Box>
-      <Box key="tabs" flexDirection="row" flexWrap="wrap" gap={1}>
+    )
+  }
+
+  /**
+   * One setting. A switch or a select sits on the right of its title; segments and the theme
+   * cards take the line under it.
+   */
+  const row = (key: SettingKey) => {
+    const spec = SETTINGS_SCHEMA[key]
+    const note = key === 'soundTool' && current.sound !== true ? `${spec.desc}（提示音现在是关的）` : spec.desc
+    const beside = spec.control === 'switch' || spec.control === 'select'
+    const text = (
+      <Box key={`row-${key}-text`} flexDirection="column" flexGrow={1} flexShrink={1} minWidth={16}>
+        <Text key={`row-${key}-title`} weight="semibold">{spec.title}</Text>
+        <Text key={`row-${key}-desc`} size="caption" dimColor>{note}</Text>
+      </Box>
+    )
+
+    return beside ? (
+      <Box key={`row-${key}`} flexDirection="row" flexWrap="wrap" justifyContent="space-between" alignItems="center" gap={1}>
+        {text}
+        {control(key)}
+      </Box>
+    ) : (
+      <Box key={`row-${key}`} flexDirection="column" gap="xs">
+        {text}
+        {control(key)}
+      </Box>
+    )
+  }
+
+  /** A titled group: its glyph and heading in its hue over a rounded card washed in it. */
+  const group = (key: string, title: string, hue: Hue, glyph: string, children: RenderElement[]) => (
+    <Box key={key} flexDirection="column" gap="xs">
+      <Box key={`${key}-head`} flexDirection="row" alignItems="center" gap="xs" paddingX={1}>
+        <Text key={`${key}-glyph`} size="footnote" color={HUES[hue]}>{glyph}</Text>
+        <Text key={`${key}-title`} size="footnote" weight="semibold" color={HUES[hue]}>{title}</Text>
+      </Box>
+      <Box
+        key={`${key}-card`}
+        flexDirection="column"
+        gap={1}
+        borderStyle="round"
+        borderColor={wash(hue, '59')}
+        backgroundColor={wash(hue, '0f')}
+        paddingX={1}
+        paddingY="sm"
+      >
+        {children}
+      </Box>
+    </Box>
+  )
+
+  const shownTab = SETTINGS_TABS.find(t => t.id === tab) ?? SETTINGS_TABS[0]
+  const keys = shownTab.keys.filter(key => !SETTINGS_SCHEMA[key].hidden)
+  const groups = (TAB_GROUPS[shownTab.id] ?? [])
+    .map(g => ({ ...g, keys: g.keys.filter(k => keys.includes(k)) }))
+    .filter(g => g.keys.length > 0)
+  const grouped = new Set(groups.flatMap(g => g.keys))
+  const rest = keys.filter(k => !grouped.has(k))
+
+  if (rest.length > 0) groups.push({ title: groups.length > 0 ? '其他' : shownTab.title, hue: 'slate', glyph: '•', keys: rest })
+
+  return (
+    <Box flexDirection="column" gap={1} paddingX={1}>
+      {/* Header: the name, what is on now, and the way to the usage pane. */}
+      <Box key="head" flexDirection="row" flexWrap="wrap" justifyContent="space-between" alignItems="center" gap={1}>
+        <Box key="head-left" flexDirection="row" alignItems="center" gap={1}>
+          {pic('head-gem', gemSvg('facet-gem-head', HUES.iris, HUES.amber, HUES.cobalt), 'Facet', 30, 30)}
+          <Box key="head-text" flexDirection="column">
+            <Text key="head-title" size="title" weight="semibold">Facet</Text>
+            <Box key="head-now" flexDirection="row" flexWrap="wrap" gap="xs">
+              <Text key="head-now-look" size="caption" color={HUES.iris}>{lookName(lookLabel)}</Text>
+              <Text key="head-now-dot1" size="caption" dimColor>·</Text>
+              <Text key="head-now-motion" size="caption" color={HUES.teal}>{`动效${optionLabel('motion')}`}</Text>
+              <Text key="head-now-dot2" size="caption" dimColor>·</Text>
+              <Text key="head-now-aura" size="caption" color={HUES.amber}>{`光晕 ${current.aura}%`}</Text>
+            </Box>
+          </Box>
+        </Box>
+        <Button key="settings-usage" variant="secondary" onPress={async () => { await cueUsageGaze($); return $.ui.open({ id: USAGE_PANE, title: USAGE_TITLE }) }}>
+          ◔ 用量
+        </Button>
+      </Box>
+
+      {/* Prism's top deck: the scene presets as cards, then the sub-tabs. */}
+      <Box key="presets" flexDirection="column" gap="xs">
+        <Box key="presets-head" flexDirection="row" alignItems="center" gap="xs" paddingX={1}>
+          <Text key="presets-glyph" size="footnote" color={HUES.iris}>✧</Text>
+          <Text key="presets-label" size="footnote" weight="semibold" color={HUES.iris}>场景预设</Text>
+        </Box>
+        <Box key="presets-cards" flexDirection="row" flexWrap="wrap" gap={1}>
+          {(Object.keys(SCENE_PRESETS) as PresetId[]).map(id => {
+            const on = presetActive(current, id)
+            const { hue, to } = PRESET_HUES[id]
+
+            return (
+              <Box
+                key={`preset-card-${id}`}
+                flexDirection="column"
+                gap="xs"
+                flexGrow={1}
+                minWidth={14}
+                borderStyle="round"
+                borderColor={on ? HUES[hue] : wash(hue, '59')}
+                backgroundColor={wash(hue, on ? '29' : '12')}
+                padding="sm"
+              >
+                <Box key={`preset-${id}-top`} flexDirection="row" alignItems="center" gap="xs">
+                  {pic(`preset-${id}-gem`, gemSvg(`facet-gem-${id}`, HUES[hue], to), PRESET_LABELS[id], 22, 22)}
+                  <Button key={`preset-${id}`} variant={on ? 'primary' : 'secondary'} onPress={() => applyPatch($, SCENE_PRESETS[id], current)}>
+                    {PRESET_LABELS[id]}
+                  </Button>
+                </Box>
+                <Text key={`preset-${id}-hint`} size="caption" {...(on ? { color: HUES[hue] } : { dimColor: true })}>
+                  {PRESET_HINTS[id]}
+                </Text>
+              </Box>
+            )
+          })}
+        </Box>
+      </Box>
+
+      <Box
+        key="tabs"
+        flexDirection="row"
+        flexWrap="wrap"
+        gap="xs"
+        borderStyle="round"
+        borderColor={wash(TAB_MARKS[shownTab.id].hue, '59')}
+        backgroundColor={wash(TAB_MARKS[shownTab.id].hue, '0f')}
+        padding="xs"
+      >
         {SETTINGS_TABS.map(t => (
-          <Button key={`tab-${t.id}`} variant={t.id === tab ? 'primary' : 'secondary'} onPress={() => pickTab(t.id)}>
-            {t.title}
+          <Button key={`tab-${t.id}`} variant={t.id === tab ? 'primary' : 'secondary'} {...(t.id === tab ? {} : { plain: true })} onPress={() => pickTab(t.id)}>
+            {`${TAB_MARKS[t.id].glyph} ${t.title}`}
           </Button>
         ))}
       </Box>
 
       {shownTab.id === 'about'
-        ? card(
+        ? group(
           'set-about',
-          <Box flexDirection="column">
-            <Text key="about-head" weight="semibold">关于</Text>
-            {ABOUT_LINES.map((line, i) => (
-              <Text key={`about-${i}`} dimColor>
-                {line}
-              </Text>
-            ))}
-          </Box>,
+          '关于',
+          'slate',
+          'ⓘ',
+          ABOUT_LINES.map((line, i) => (
+            <Text key={`about-${i}`} size={i === 0 ? 'body' : 'caption'} dimColor={i !== 0}>
+              {line}
+            </Text>
+          )),
         )
-        : card(`set-${shownTab.id}`, <Box flexDirection="column" gap={1}>{keys.map(row)}</Box>)}
+        : groups.map(g => group(`set-${shownTab.id}-${g.title}`, g.title, g.hue, g.glyph, g.keys.map(row)))}
 
       {/* Prism's config footer: export and import, under every tab. */}
-      {card(
-        'set-config',
-        <Box flexDirection="column">
-          <Text key="config-head" weight="semibold">配置</Text>
-          <Text key="config-hint" dimColor>复制成 JSON 备份或分享；粘贴 Facet 或 Prism 导出的配置导入，认不出的字段会跳过。</Text>
+      {group('set-config', '备份与导入', 'green', '⇅', [
+        <Box key="config-row" flexDirection="row" flexWrap="wrap" justifyContent="space-between" alignItems="center" gap={1}>
+          <Box key="config-text" flexDirection="column" flexGrow={1} flexShrink={1} minWidth={16}>
+            <Text key="config-hint" size="caption" dimColor>
+              复制成 JSON 备份或分享；粘贴 Facet 或 Prism 导出的配置导入，认不出的字段会跳过。
+            </Text>
+          </Box>
           <Button
             key="config-copy"
             onPress={async press => {
@@ -574,19 +768,15 @@ async function drawSettings($: EngineInterface, e: PaneInput) {
           >
             复制配置
           </Button>
-          <Input
-            key="config-import"
-            label="导入配置"
-            placeholder="粘贴配置 JSON，回车导入"
-            submitLabel="导入"
-            onSubmit={text => importConfig($, text, current)}
-          />
         </Box>,
-      )}
-
-      <Button key="settings-usage" plain onPress={async () => { await cueUsageGaze($); return $.ui.open({ id: USAGE_PANE, title: USAGE_TITLE }) }}>
-        ◔ 用量
-      </Button>
+        <Input
+          key="config-import"
+          label="导入配置"
+          placeholder="粘贴配置 JSON，回车导入"
+          submitLabel="导入"
+          onSubmit={text => importConfig($, text, current)}
+        />,
+      ])}
     </Box>
   )
 }

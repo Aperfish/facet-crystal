@@ -68,7 +68,7 @@ test('pace is used percent minus the share of the window gone by', () => {
 })
 
 test('the footer shows the first-token time after tok/s', () => {
-  expect(statusLine({ ...FIGURES, ttft: 1_240 })).toBe(`∿ 26轮 986步 · 186 tok/s · 首字 1.2s${GROUP_GAP}⛁ 87.8M · 命中 91%`)
+  expect(statusLine({ ...FIGURES, ttft: 1_240 })).toBe(`· 26轮 986步 · 186 tok/s · 首字 1.2s${GROUP_GAP}· 87.8M · 命中 91%`)
 })
 
 test('a model step times tok/s from its first chunk and keeps the wait before it apart', async ($, on) => {
