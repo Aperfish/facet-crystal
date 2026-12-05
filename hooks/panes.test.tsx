@@ -7,6 +7,7 @@
 // select values, the context breakdown, compact, cache misses, speeds and the spend limit;
 // the palette presets and the tool cue.
 // Modified 2026-12-05: accent, corner and tool-cue controls and their config fields.
+// Modified 2026-12-05: the settings pane's tests moved to settings.test.tsx with its rebuild.
 // @ts-nocheck: the test stubs answer only the fields the mod reads.
 import { expect, test } from 'claude-code/testing'
 
@@ -24,9 +25,7 @@ import {
   sessionSpeed,
   spanText,
   sumUsage,
-  withValue,
 } from './panes-math.js'
-import { exportConfig, importSummary, parseConfig } from './panes-config.js'
 import { ACCENT_TONES, CODE_THEMES, CORNER_PRESETS, LOOKS as ALL_LOOKS } from './palettes.js'
 import { CHIMES, CHIMES_WITH_TOOL, TOOL_CUE } from './sound.js'
 
@@ -95,32 +94,6 @@ test('the usage pane splits subagents from the main conversation', async ($, on)
   await ui.unmount()
 })
 
-test('the settings pane lists the looks, the parts and the attribution', async ($, on) => {
-  seed(on, { parts: { hud: true, pets: false, spinner: true, fold: true, toolrows: true, pet: 'duo' } })
-  const ui = await $.ui.mount({ ...PANE, requestId: 'facet-settings' })
-
-  expect(await ui.find({ type: 'Button', text: /● 底部统计栏/ })).toBeDefined()
-  expect(await ui.find({ type: 'Button', text: /○ 桌宠/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /GPL-3.0-only/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /RMvdesi/ })).toBeDefined()
-  await ui.unmount()
-})
-
-test('a toggle runs /facet', async ($, on) => {
-  const ran = []
-  seed(on, { parts: { hud: true, pets: true, spinner: true, fold: true, toolrows: true, pet: 'prism' } })
-  on('command.run', (_, e) => {
-    ran.push(`${e.command} ${e.args}`)
-
-    return { text: 'ok' }
-  })
-  const ui = await $.ui.mount({ ...PANE, requestId: 'facet-settings' })
-  await ui.press({ key: 'toggle-pets' })
-
-  expect(ran).toEqual(['facet pets off'])
-  await ui.unmount()
-})
-
 test('the time-to-limit guess is a straight line', () => {
   // Half used with half the window gone: it fills exactly at the reset, so never before.
   expect(limitEstimate(50, 2.5 * HOUR, 0, 5 * HOUR)).toContain('不会触顶')
@@ -140,63 +113,6 @@ test('token sums and the hit rate', () => {
   expect(hitRate(0, 0)).toBeNull()
 })
 
-const RIMS = ['default', 'warm', 'cobalt', 'iris', 'amber', 'mono']
-const LOOKS_LIST = ['obsidian', 'warm', 'obsidian-dark', 'daylight-crystal', 'warm-charcoal', 'warm-alabaster']
-
-test('config export is switches only, and import is strict', () => {
-  const text = exportConfig({ look: 'warm', hud: true, pets: false, spinner: true, fold: true, toolrows: false, pet: 'duo', motion: true, glass: 40, blur: 28, rim: 'cobalt', aura: 70, sound: false })
-  expect(JSON.parse(text)).toEqual({
-    version: 1, look: 'warm', parts: { hud: true, pets: false, spinner: true, fold: true, toolrows: false, pet: 'duo' }, motion: true, glass: 40, blur: 28, rim: 'cobalt', aura: 70, sound: false,
-  })
-  const ok = parseConfig(text, LOOKS_LIST, RIMS)
-  expect(ok.rejected).toEqual([])
-  expect(ok.commands).toEqual(['warm', 'pets duo', 'hud on', 'pets off', 'spinner on', 'fold on', 'toolrows off', 'motion on', 'sound off', 'glass 40', 'rim cobalt', 'aura 70', 'blur 28'])
-
-  const bad = parseConfig('{"look":"neon","glass":95,"blur":65,"rim":"red","aura":101,"motion":"yes","parts":{"hud":1,"fold":"no","x":true},"extra":1}', LOOKS_LIST, RIMS)
-  expect(bad.commands).toEqual([])
-  expect(bad.rejected.map(r => r.field)).toEqual(['extra', 'look', 'parts.x', 'parts.hud', 'parts.fold', 'motion', 'glass', 'rim', 'aura', 'blur'])
-  expect(parseConfig('not json', LOOKS_LIST, RIMS).rejected[0].field).toBe('JSON')
-  expect(parseConfig('[1]', LOOKS_LIST, RIMS).rejected[0].field).toBe('JSON')
-  expect(importSummary(bad)).toContain('没有应用任何字段')
-})
-
-test('pasting settings applies each field through /facet and says what went in', async ($, on) => {
-  const ran = []
-  const toasts = []
-  seed(on, { parts: { hud: true, pets: true, spinner: true, fold: true, toolrows: true, pet: 'prism' } })
-  on('command.run', (_, e) => {
-    ran.push(e.args)
-
-    return { text: 'ok' }
-  })
-  on('ui.toast', (_, e) => {
-    toasts.push(e.text)
-
-    return { value: undefined }
-  })
-  const ui = await $.ui.mount({ ...PANE, requestId: 'facet-settings' })
-  await ui.input({ key: 'config-import', text: '{"look":"warm","glass":99}' })
-
-  expect(ran).toEqual(['warm'])
-  expect(toasts.join('\n')).toMatch(/已应用：look.*已拒绝：glass/)
-  await ui.unmount()
-})
-
-test('the copy button puts the settings JSON on the clipboard', async ($, on) => {
-  const copied = []
-  seed(on, { parts: { hud: true, pets: true, spinner: true, fold: true, toolrows: true, pet: 'prism' } })
-  on('ui.copy', (_, e) => {
-    copied.push(e.text)
-
-    return { value: { isCopied: true } }
-  })
-  on('ui.toast', () => ({ value: undefined }))
-  const ui = await $.ui.mount({ ...PANE, requestId: 'facet-settings' })
-  await ui.press({ key: 'config-copy' })
-
-  expect(JSON.parse(copied[0]).version).toBe(1)
-  await ui.unmount()
-})
 
 test('the usage pane counts the prompt cache down, and says when it ran out', async ($, on) => {
   seed(on, { telemetry: FIGURES })
@@ -229,21 +145,6 @@ test('the right-click menu gains two Facet rows and keeps the rows beneath', asy
   await ui.press({ key: 'facet-open-usage' })
   await ui.press({ key: 'facet-open-settings' })
   expect(opened).toEqual(['facet-usage', 'facet-settings'])
-  await ui.unmount()
-})
-
-test('the blur select runs /facet blur', async ($, on) => {
-  const ran = []
-  seed(on, { parts: { hud: true, pets: true, spinner: true, fold: true, toolrows: true, pet: 'prism' } })
-  on('command.run', (_, e) => {
-    ran.push(e.args)
-
-    return { text: 'ok' }
-  })
-  const ui = await $.ui.mount({ ...PANE, requestId: 'facet-settings' })
-  await ui.select({ key: 'blur', value: '16' })
-
-  expect(ran).toEqual(['blur 16'])
   await ui.unmount()
 })
 
@@ -294,7 +195,7 @@ test('the settings pane shows a swatch for each look and the usage pane its char
   const settings = await $.ui.mount({ ...PANE, requestId: 'facet-settings' })
 
   expect((await settings.findAll({ type: 'Svg' })).length).toBeGreaterThanOrEqual(6)
-  expect(await settings.find({ type: 'Button', text: /○ Warm \(auto\)/ })).toBeDefined()
+  expect((await settings.find({ type: 'Button', key: 'seg-look-warm', text: /Warm \(auto\)/ }))?.props.variant).toBe('secondary')
   await settings.unmount()
 
   const usage = await $.ui.mount({ ...PANE, requestId: 'facet-usage' })
@@ -315,26 +216,6 @@ test('the minimized widget is a ring with context, quota, cache and speed', asyn
   expect(await ui.find({ type: 'Text', text: '5h 50% · 剩余 2:05' })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: '186 tok/s' })).toBeDefined()
   expect((await ui.findAll({ type: 'Svg' })).length).toBe(1)
-  await ui.unmount()
-})
-
-test('fold and tool-row switches, the rim colour and the aura strength run /facet', async ($, on) => {
-  const ran = []
-  seed(on, { parts: { hud: true, pets: true, spinner: true, fold: true, toolrows: false, pet: 'prism' } })
-  on('command.run', (_, e) => {
-    ran.push(e.args)
-
-    return { text: 'ok' }
-  })
-  const ui = await $.ui.mount({ ...PANE, requestId: 'facet-settings' })
-
-  expect(await ui.find({ type: 'Button', text: /● 长代码块折叠/ })).toBeDefined()
-  expect(await ui.find({ type: 'Button', text: /○ 工具行增强/ })).toBeDefined()
-  await ui.press({ key: 'toggle-fold' })
-  await ui.press({ key: 'toggle-toolrows' })
-  await ui.select({ key: 'rim', value: 'iris' })
-  await ui.select({ key: 'aura', value: '30' })
-  expect(ran).toEqual(['fold off', 'toolrows on', 'rim iris', 'aura 30'])
   await ui.unmount()
 })
 
@@ -359,30 +240,6 @@ test('chart colours follow the look: a pair overrides for the light scheme, a pi
   // No Google-brand chart colours left.
   for (const hex of ['#4285f4', '#fbbc04', '#34a853', '#ea4335']) expect(auto + pinned).not.toContain(hex)
   expect(lookInk('no-such-look').dark.accent).toBe(MODES.obsidianDark.roles.accent)
-})
-
-test('an exported config with an off-grid blur imports; selects keep an off-grid value', () => {
-  const text = exportConfig({ look: 'warm', hud: true, pets: true, spinner: true, fold: true, toolrows: true, pet: 'prism', motion: true, glass: 35, blur: 10, rim: 'default', aura: 75, sound: false })
-  const result = parseConfig(text, LOOKS_LIST, RIMS)
-  expect(result.rejected).toEqual([])
-  expect(result.commands).toContain('blur 10')
-  expect(parseConfig('{"blur":-1}', LOOKS_LIST, RIMS).rejected[0].field).toBe('blur')
-  expect(parseConfig('{"blur":2.5}', LOOKS_LIST, RIMS).rejected[0].field).toBe('blur')
-  expect(withValue(['0', '4', '8', '12'], '10')).toEqual(['0', '4', '8', '10', '12'])
-  expect(withValue(['10', '20'], '20')).toEqual(['10', '20'])
-})
-
-test('the settings pane lists an off-grid glass, blur and aura value in its selects', async ($, on) => {
-  on('store.get', (_, e) => ({ value: { glass: 35, blur: 10, aura: 75 }[e.key] }))
-  const ui = await $.ui.mount({ ...PANE, requestId: 'facet-settings' })
-  const values = async (key: string) => (await ui.find({ type: 'Select', key }))?.props.options.map(o => o.value)
-
-  expect(await values('glass')).toContain('35')
-  expect(await values('blur')).toContain('10')
-  expect(await values('aura')).toContain('75')
-  expect((await ui.find({ type: 'Select', key: 'blur' }))?.props.value).toBe('10')
-  expect(await ui.find({ type: 'Button', text: /底部统计栏（速度 \/ token \/ 缓存）/ })).toBeDefined()
-  await ui.unmount()
 })
 
 const BREAKDOWN = {
@@ -538,78 +395,4 @@ test('accent tones, corner presets, code themes and the soft tool cue', () => {
   expect(CHIMES_WITH_TOOL.cues.done).toBe(CHIMES.cues.done)
   expect(TOOL_CUE.layers[0].gain).toBeLessThanOrEqual(0.04)
   expect(TOOL_CUE.layers[0].release).toBeLessThanOrEqual(0.1)
-})
-
-const ACCENTS = ['follow', 'cobalt', 'iris', 'amber', 'mono']
-const CORNERS = ['sharp', 'balanced', 'soft']
-
-test('accent, corner and the tool cue go out in the config and come back through /facet', () => {
-  const text = exportConfig({ look: 'warm', hud: true, pets: true, spinner: true, fold: true, toolrows: true, pet: 'prism', motion: true, glass: 40, blur: 28, rim: 'default', aura: 70, sound: true, soundTool: true, accent: 'iris', corner: 'soft' })
-  const data = JSON.parse(text)
-  expect(data).toMatchObject({ soundTool: true, accent: 'iris', corner: 'soft' })
-  const ok = parseConfig(text, LOOKS_LIST, RIMS, ACCENTS, CORNERS)
-  expect(ok.rejected).toEqual([])
-  expect(ok.commands.slice(-3)).toEqual(['sound tool on', 'accent iris', 'corner soft'])
-  expect(ok.applied).toEqual(expect.arrayContaining(['soundTool', 'accent', 'corner']))
-
-  const bad = parseConfig('{"soundTool":"yes","accent":"neon","corner":5}', LOOKS_LIST, RIMS, ACCENTS, CORNERS)
-  expect(bad.commands).toEqual([])
-  expect(bad.rejected.map(r => r.field)).toEqual(['soundTool', 'accent', 'corner'])
-  expect(bad.rejected[1].reason).toContain('cobalt')
-  expect(parseConfig('{"soundTool":false}', LOOKS_LIST, RIMS).commands).toEqual(['sound tool off'])
-})
-
-test('the settings pane picks accent and corner, and switches the tool cue, through /facet', async ($, on) => {
-  const ran = []
-  on('store.get', (_, e) => ({ value: { accent: 'amber', corner: 'sharp', sound: true, soundTool: false }[e.key] }))
-  on('command.run', (_, e) => {
-    ran.push(e.args)
-
-    return { text: 'ok' }
-  })
-  const ui = await $.ui.mount({ ...PANE, requestId: 'facet-settings' })
-
-  expect((await ui.find({ type: 'Select', key: 'accent' }))?.props.value).toBe('amber')
-  expect((await ui.find({ type: 'Select', key: 'corner' }))?.props.value).toBe('sharp')
-  expect((await ui.find({ type: 'Select', key: 'accent' }))?.props.options.map(o => o.value)).toEqual(ACCENTS)
-  expect((await ui.find({ type: 'Select', key: 'corner' }))?.props.options[0].label).toContain('气泡 10')
-  expect(await ui.find({ type: 'Button', text: '○ 工具调用轻响' })).toBeDefined()
-  await ui.select({ key: 'accent', value: 'cobalt' })
-  await ui.select({ key: 'corner', value: 'soft' })
-  await ui.press({ key: 'toggle-sound-tool' })
-  expect(ran).toEqual(['accent cobalt', 'corner soft', 'sound tool on'])
-  await ui.unmount()
-})
-
-test('the copy button carries accent, corner and the tool cue; stored junk falls back to the defaults', async ($, on) => {
-  const copied = []
-  on('store.get', (_, e) => ({ value: { accent: 'neon', corner: 'round', soundTool: true }[e.key] }))
-  on('ui.copy', (_, e) => {
-    copied.push(e.text)
-
-    return { value: { isCopied: true } }
-  })
-  on('ui.toast', () => ({ value: undefined }))
-  const ui = await $.ui.mount({ ...PANE, requestId: 'facet-settings' })
-
-  expect(await ui.find({ type: 'Button', text: '● 工具调用轻响（需先开提示音）' })).toBeDefined()
-  await ui.press({ key: 'config-copy' })
-  expect(JSON.parse(copied[0])).toMatchObject({ accent: 'follow', corner: 'balanced', soundTool: true })
-  await ui.unmount()
-})
-
-test('pasting accent, corner and the tool cue runs them through /facet', async ($, on) => {
-  const ran = []
-  on('store.get', () => ({ value: undefined }))
-  on('command.run', (_, e) => {
-    ran.push(e.args)
-
-    return { text: 'ok' }
-  })
-  on('ui.toast', () => ({ value: undefined }))
-  const ui = await $.ui.mount({ ...PANE, requestId: 'facet-settings' })
-  await ui.input({ key: 'config-import', text: '{"accent":"mono","corner":"sharp","soundTool":true}' })
-
-  expect(ran).toEqual(['sound tool on', 'accent mono', 'corner sharp'])
-  await ui.unmount()
 })

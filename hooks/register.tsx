@@ -47,6 +47,17 @@
 // Modified 2026-12-05: the backdrop shader is told the scheme, rim tone, aura strength and
 // event pulses (error, done, ask); /facet rim and /facet aura; the band's static rim line
 // gives way while the shader draws the composer light.
+// Modified 2026-12-05: /facet's handler named and handed to the settings pane, whose buttons
+// never reached it through $.command.run (the engine skips a plugin's own hooks there).
+// Modified 2026-12-05: the plugin's own settings page (its userConfig, Desktop Settings → Plugins →
+// Facet → Settings) kept in step with the store: read in at session.start, written back after
+// every /facet change, and filled from the store once, the first time this build runs.
+// Modified 2026-12-05: a value saved on that page takes effect in the running session (on the next
+// prompt, /facet command, pane press or pane opening), judged against a snapshot of the page so a
+// refused write is never mistaken for a save there.
+// Modified 2026-12-06: Prism's four motion levels (off, subtle: the glow standing still, standard:
+// moving without the reply's surge or a long task's echo, ultra), a 30 or 60 fps cap (two shader files),
+// a switch for Facet's right-click entries, and the defaults and ranges read from the table.
 //
 // This program is free software: you can redistribute it and/or modify it under
 // the terms of the GNU General Public License as published by the Free Software
@@ -74,6 +85,8 @@ import { sceneFor, sceneSvg } from './scene.js'
 import { register as registerHudRow } from './hud-row'
 import { register as registerTranscript } from './transcript'
 import { register as registerPanes } from './panes'
+import { changedKeys, CONFIG_KEYS, PART_KEYS, pageSettings, sanitize, SETTINGS_KEYS, SETTINGS_SCHEMA, settingsFrom, STORE_MENU } from './settings-schema.js'
+import type { FrameRate, MotionLevel, SettingKey, Settings, SettingValue } from './settings-schema.js'
 
 const STORE_LOOK = 'look'
 const STORE_MOTION = 'motion'
@@ -86,8 +99,13 @@ const STORE_PARTS = 'parts'
 const STORE_ACCENT = 'accent'
 const STORE_CORNER = 'corner'
 const STORE_SOUND_TOOL = 'soundTool'
+const STORE_FPS = 'fps'
 /** The look apply() last set, with what the backdrop reads, for the next session's first moment. */
 const STORE_LOOK_CACHE = 'lookCache'
+/** True after the first fill succeeds, or 'partial' while refused rows still need a retry. */
+const STORE_PAGE_SYNCED = 'settingsPageSynced'
+// The settings page as Facet last saw it, by field: a row that differs from it was saved there.
+const STORE_PAGE_SEEN = 'settingsPageSeen'
 
 const DEFAULT_PARTS: Parts = { hud: true, pets: true, spinner: true, fold: true, toolrows: true, pet: DEFAULT_PET_MODE }
 
@@ -185,16 +203,13 @@ function opening<K extends string>(actor: Actor<K>, fits: (kind: K) => boolean, 
   return OVERLAY_LEADS.has(actor.kind) || fits(actor.kind) ? actor.kind : null
 }
 
+// Defaults and ranges come from the settings table (settings-schema.js), the one place they live.
 /** How opaque the frosted panels (sidebar included) are over the glow, in percent. */
-const DEFAULT_GLASS = 40
-const GLASS_MIN = 10
-const GLASS_MAX = 90
+const { default: DEFAULT_GLASS, min: GLASS_MIN = 10, max: GLASS_MAX = 90 } = SETTINGS_SCHEMA.glass as { default: number; min?: number; max?: number }
 /** How far the backdrop blurs behind the frosted panels, in points (ThemeBackdropGlass: 0 to 64). */
-const DEFAULT_BLUR = 28
+const { default: DEFAULT_BLUR, min: BLUR_MIN = 0, max: BLUR_MAX = 64 } = SETTINGS_SCHEMA.blur as { default: number; min?: number; max?: number }
 /** The backdrop glow's strength, in percent: the shader's `aura` value is this over 100. */
-const DEFAULT_AURA = 70
-const BLUR_MIN = 0
-const BLUR_MAX = 64
+const DEFAULT_AURA = SETTINGS_SCHEMA.aura.default as number
 
 const ABOUT =
   'Facet — Claude Code port of Obsidian Prism by RMvdesi (github.com/RMvdesi/obsidian-prism), GPL-3.0-only. ' +
@@ -386,14 +401,36 @@ function isRimTone(value: unknown): value is RimTone {
 }
 
 function auraOf(value: unknown): number {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 100 ? value : DEFAULT_AURA
+  const checked = typeof value === 'number' ? sanitize('aura', value) : undefined
+
+  return checked?.valid ? (checked.value as number) : DEFAULT_AURA
+}
+
+/** A stored motion level; the older switch's true and false read as ultra and off. */
+function motionOf(value: unknown): MotionLevel {
+  const checked = sanitize('motion', value)
+
+  return checked.valid ? (checked.value as MotionLevel) : (SETTINGS_SCHEMA.motion.default as MotionLevel)
+}
+
+function fpsOf(value: unknown): FrameRate {
+  const checked = sanitize('fps', value)
+
+  return checked.valid ? (checked.value as FrameRate) : (SETTINGS_SCHEMA.fps.default as FrameRate)
+}
+
+/** Whether the shader draws at this level: below standard the glow stands still, as an SVG. */
+function shaderDraws(motion: MotionLevel): boolean {
+  return motion === 'standard' || motion === 'ultra'
 }
 
 /**
  * The glow's settings as apply() last set them, for the Backdrop and the band. Module state:
  * a reload runs session.start, and apply() with it, again.
  */
-let glowSettings: { motion: boolean; rimTone: RimTone; aura: number } = { motion: true, rimTone: 'default', aura: DEFAULT_AURA }
+let glowSettings: { motion: MotionLevel; fps: FrameRate; rimTone: RimTone; aura: number } = {
+  motion: 'ultra', fps: '30', rimTone: 'default', aura: DEFAULT_AURA,
+}
 
 /** The mode the current look pins, for the pets' ink; undefined while the look follows the app. */
 let pinnedScheme: 'dark' | 'light' | undefined
@@ -403,6 +440,12 @@ let pulse: Pulse = { n: 0, kind: 0 }
 
 /** A new pulse for the backdrop, and a redraw so the shader hears of it. */
 function firePulse($: EngineInterface, kind: number): void {
+  // Below ultra the decorative waves stay out: no surge as a reply starts, and a long task's
+  // finish is a plain done. The error, done and ask glows say something, so they stay.
+  if (glowSettings.motion !== 'ultra') {
+    if (kind === PULSE_KINDS.start) return
+    if (kind === PULSE_KINDS.longDone) kind = PULSE_KINDS.done
+  }
   pulse = { n: pulse.n + 1, kind }
   $.ui.invalidate('ui.render')
 }
@@ -431,7 +474,12 @@ async function applyCached($: EngineInterface, cached: unknown): Promise<LookCac
   if (!isLookCache(cached)) return undefined
   try {
     const glow = cached.glow
-    glowSettings = { motion: glow.motion !== false, rimTone: isRimTone(glow.rimTone) ? glow.rimTone : 'default', aura: auraOf(glow.aura) }
+    glowSettings = {
+      motion: motionOf(glow.motion),
+      fps: fpsOf(glow.fps),
+      rimTone: isRimTone(glow.rimTone) ? glow.rimTone : 'default',
+      aura: auraOf(glow.aura),
+    }
     await update($, palette, () => cached.scene)
     await $.theme.set(cached.look)
 
@@ -444,18 +492,19 @@ async function applyCached($: EngineInterface, cached: unknown): Promise<LookCac
 async function apply($: EngineInterface, restoreCache = false): Promise<string> {
   const cacheRead = $.store.get(STORE_LOOK_CACHE).catch(() => undefined)
   const restored = restoreCache ? await applyCached($, await cacheRead) : undefined
-  const [stored, storedMotion, storedGlass, storedBlur, storedSound, storedRim, storedAura, cached, storedAccent, storedCorner, storedTool] =
+  const [stored, storedMotion, storedGlass, storedBlur, storedSound, storedRim, storedAura, cached, storedAccent, storedCorner, storedTool, storedFps] =
     await Promise.all([
       $.store.get(STORE_LOOK), $.store.get(STORE_MOTION), $.store.get(STORE_GLASS), $.store.get(STORE_BLUR),
       $.store.get(STORE_SOUND), $.store.get(STORE_RIM), $.store.get(STORE_AURA), cacheRead,
-      $.store.get(STORE_ACCENT), $.store.get(STORE_CORNER), $.store.get(STORE_SOUND_TOOL),
+      $.store.get(STORE_ACCENT), $.store.get(STORE_CORNER), $.store.get(STORE_SOUND_TOOL), $.store.get(STORE_FPS),
     ])
   const name: LookName = isLook(stored) ? stored : DEFAULT_LOOK
-  const motion = storedMotion !== false
+  const level = motionOf(storedMotion)
+  const motion = level !== 'off'
   const glass = glassOf(storedGlass)
   const blur = blurOf(storedBlur)
   const sound = storedSound === true
-  glowSettings = { motion, rimTone: isRimTone(storedRim) ? storedRim : 'default', aura: auraOf(storedAura) }
+  glowSettings = { motion: level, fps: fpsOf(storedFps), rimTone: isRimTone(storedRim) ? storedRim : 'default', aura: auraOf(storedAura) }
   const accent = isAccent(storedAccent) ? storedAccent : DEFAULT_ACCENT
   const corner = isCorner(storedCorner) ? storedCorner : DEFAULT_CORNER
   const soundTool = storedTool === true
@@ -511,7 +560,140 @@ async function apply($: EngineInterface, restoreCache = false): Promise<string> 
     $.ui.invalidate('ui.render')
   }
 
-  return `${LOOKS[name].label}${motion ? ` · glass ${glass}% · blur ${blur}` : ' (still)'}${sound ? ' · chimes' : ''}`
+  return `${LOOKS[name].label}${motion ? ` · motion ${level} · glass ${glass}% · blur ${blur}` : ' (still)'}${sound ? ' · chimes' : ''}`
+}
+
+// ── The plugin's own settings page (userConfig) ──────────────────────────────
+// Desktop draws the manifest's userConfig as Settings → Plugins → Facet → Settings and saves
+// it for new sessions; /config lists the same fields as rows. The store stays what the rest of
+// Facet reads; the page is kept in step with it both ways.
+
+type PageRow = { key: string; value: unknown }
+
+/** Facet's rows on its settings page, by field; empty where this build lists none. */
+async function settingsPageRows($: EngineInterface): Promise<Map<SettingKey, PageRow>> {
+  const rows = await $.config.list().catch(() => [])
+  const out = new Map<SettingKey, PageRow>()
+
+  for (const row of rows) {
+    const owner = row.provider.plugin
+
+    if (owner !== 'facet' && !owner.startsWith('facet@')) continue
+    const field = row.key.slice(row.key.lastIndexOf('.') + 1) as SettingKey
+
+    if (CONFIG_KEYS.includes(field)) out.set(field, { key: row.key, value: row.value })
+  }
+  return out
+}
+
+/** Every setting as the store holds it (the switches in the stored parts). */
+async function storedSettings($: EngineInterface): Promise<Settings> {
+  const keys = SETTINGS_KEYS.filter(key => key !== 'pet' && !PART_KEYS.includes(key))
+  const values = await Promise.all(keys.map(key => $.store.get(key).catch(() => undefined)))
+  const stored: Record<string, unknown> = {}
+
+  keys.forEach((key, i) => { stored[key] = values[i] })
+  return settingsFrom(stored, await $.store.get(STORE_PARTS).catch(() => undefined))
+}
+
+/** Writes settings into the store: each in its own key, the switches merged into the stored parts. */
+async function storeSettings($: EngineInterface, patch: Partial<Settings>): Promise<void> {
+  const switches: Partial<Record<SettingKey, SettingValue>> = {}
+
+  for (const [key, value] of Object.entries(patch) as [SettingKey, SettingValue][]) {
+    if (PART_KEYS.includes(key)) switches[key] = value
+    else if (key !== 'pet') await $.store.set(key, value)
+  }
+  if (Object.keys(switches).length > 0) {
+    const storedParts = await $.store.get(STORE_PARTS)
+    const previous = isParts(storedParts) ? storedParts : {}
+
+    await $.store.set(STORE_PARTS, { ...DEFAULT_PARTS, ...previous, ...switches })
+  }
+}
+
+/**
+ * Writes the store's settings to the settings page where a row differs. Resolves whether every
+ * row now matches (a refused or failed write leaves it false, and says why in the log).
+ */
+export async function writeSettingsPage($: EngineInterface): Promise<boolean> {
+  const rows = await settingsPageRows($)
+  const settings = await storedSettings($)
+  const seen: Record<string, unknown> = {}
+  let allWritten = true
+
+  for (const [field, row] of rows) {
+    seen[field] = row.value
+    if (row.value === settings[field]) continue
+    const result = await $.config.set({ key: row.key, value: settings[field] }).catch((error: unknown) => ({ deny: String(error) }))
+
+    if (result.deny === undefined) {
+      seen[field] = settings[field]
+    } else {
+      allWritten = false
+      $.ui.log(`Facet: settings page kept its ${field}: ${result.deny}`)
+    }
+  }
+  // What the page now holds: a refused row keeps its old value, so it never reads as saved there.
+  if (rows.size > 0) await $.store.set(STORE_PAGE_SEEN, seen)
+  return allWritten
+}
+
+/**
+ * Copies into the store what was saved on the settings page since Facet last saw it: a row that
+ * differs from that snapshot. A partial first fill also records the values it saw, so one
+ * refused row does not prevent changes to the rest of the page from being read.
+ * Resolves whether the store changed.
+ */
+async function pullSettingsPage($: EngineInterface): Promise<boolean> {
+  const sync = await $.store.get(STORE_PAGE_SYNCED).catch(() => undefined)
+  if (sync !== true && sync !== 'partial') return false
+  const snapshot = await $.store.get(STORE_PAGE_SEEN).catch(() => undefined)
+  const hasSnapshot = typeof snapshot === 'object' && snapshot !== null
+  const rows = await settingsPageRows($)
+
+  if (rows.size === 0) return false
+  const stored = await storedSettings($)
+  const seen: Record<string, unknown> = hasSnapshot ? { ...snapshot } : { ...stored }
+  const saved: Record<string, unknown> = {}
+
+  for (const [field, row] of rows) {
+    if (row.value !== seen[field]) saved[field] = row.value
+    seen[field] = row.value
+  }
+  const page = pageSettings(saved)
+  const changed = changedKeys(page, stored)
+
+  if (changed.length > 0) await storeSettings($, Object.fromEntries(changed.map(key => [key, page[key]])))
+  if (Object.keys(saved).length > 0 || !hasSnapshot) await $.store.set(STORE_PAGE_SEEN, seen)
+  return changed.length > 0
+}
+
+/**
+ * At session.start, read page edits before retrying an incomplete first fill. The first
+ * snapshot records the page's defaults, so only edits made after it can override the store.
+ */
+async function syncSettingsPage($: EngineInterface): Promise<boolean> {
+  const changed = await pullSettingsPage($)
+  if ((await $.store.get(STORE_PAGE_SYNCED).catch(() => undefined)) !== true) {
+    if ((await settingsPageRows($)).size > 0) {
+      const filled = await writeSettingsPage($)
+      await $.store.set(STORE_PAGE_SYNCED, filled ? true : 'partial')
+    }
+  }
+  return changed
+}
+
+/**
+ * In a running session: the page reads what was just saved there, so Facet follows it without a
+ * new session. Run before /facet's own change or a pane press, and when a prompt is sent or the settings pane opens.
+ * Resolves whether anything changed (the look is then applied again).
+ */
+export async function followSettingsPage($: EngineInterface): Promise<boolean> {
+  if (!(await pullSettingsPage($).catch(() => false))) return false
+  // Never throws: it runs in prompt.submit and ui.open, where a throw would hold the person up.
+  await apply($).catch((error: unknown) => $.ui.log(`Facet: ${String(error)}`))
+  return true
 }
 
 async function playSlashTheater($: EngineInterface, cmd: string, now: number): Promise<boolean> {
@@ -523,6 +705,180 @@ async function playSlashTheater($: EngineInterface, cmd: string, now: number): P
     activity: bumpActivity(l),
   }))
   return true
+}
+
+/** /facet, then the settings page brought in step with what it changed: what the command's hook runs. */
+export async function facetCommand($: EngineInterface, args: string): Promise<{ text: string }> {
+  // What was saved on the page comes in first, so the write-back below never undoes it.
+  await followSettingsPage($)
+  const result = await runFacetCommand($, args)
+
+  await writeSettingsPage($).catch(() => false)
+  return result
+}
+
+/**
+ * /facet's own work, the store and the look alone. The settings pane runs it for each command
+ * of a batch (see panes.tsx), then writes the settings page once.
+ */
+export async function runFacetCommand($: EngineInterface, args: string): Promise<{ text: string }> {
+  const [first = '', second = '', third = ''] = args.trim().toLowerCase().split(/\s+/)
+
+  if (first === '' || first === 'help') {
+    const current = await $.store.get(STORE_LOOK)
+    const list = (Object.entries(LOOKS) as [LookName, (typeof LOOKS)[LookName]][])
+      .map(([key, look]) => `  ${key === current ? '●' : '○'} ${key} — ${look.label}`)
+      .join('\n')
+
+    return { text: `Facet looks:\n${list}\n\n/facet <look> · /facet usage | settings | about · /facet motion off|subtle|standard|ultra · /facet fps 30|60 · /facet hud|pets|spinner|fold|toolrows|menu|sound on|off · /facet pets ${LOCAL_PRISM_PETS ? 'prism|clawd|duo' : 'duo'} · /facet glass <10-90> · /facet blur <0-64> · /facet rim default|warm|cobalt|iris|amber|mono · /facet aura <0-100> · /facet accent follow|cobalt|iris|amber|mono · /facet corner sharp|balanced|soft · /facet sound tool on|off` }
+  }
+  if (first === 'usage') {
+    const now = await clockNow($)
+    await update($, lead, l => ({
+      clawd: cueActor(l.clawd, 'gaze', false, now),
+      cat: cueActor(l.cat, 'gaze', false, now),
+      activity: bumpActivity(l),
+    }))
+    await $.ui.open({ id: USAGE_PANE, title: USAGE_TITLE })
+    return { text: 'Facet: opened usage pane.' }
+  }
+  if (first === 'settings') {
+    await $.ui.open({ id: SETTINGS_PANE, title: SETTINGS_TITLE })
+    return { text: 'Facet: opened settings pane.' }
+  }
+  if (first === 'about') {
+    return { text: ABOUT }
+  }
+  if (first === 'motion') {
+    const checked = sanitize('motion', second)
+
+    if (second === '' || !checked.valid) {
+      return { text: 'Usage: /facet motion off|subtle|standard|ultra (on is ultra)' }
+    }
+    await $.store.set(STORE_MOTION, checked.value)
+
+    return { text: `Facet: ${await apply($)}` }
+  }
+  if (first === 'fps') {
+    const checked = sanitize('fps', second)
+
+    if (second === '' || !checked.valid) {
+      return { text: 'Usage: /facet fps 30|60' }
+    }
+    await $.store.set(STORE_FPS, checked.value)
+    await apply($)
+    $.ui.invalidate('ui.render')
+
+    return { text: `Facet: backdrop at up to ${checked.value} fps` }
+  }
+  if (first === 'menu') {
+    if (second !== 'on' && second !== 'off') {
+      return { text: 'Usage: /facet menu on|off' }
+    }
+    await $.store.set(STORE_MENU, second === 'on')
+
+    return { text: `Facet: right-click entries ${second}` }
+  }
+  if (first === 'pets' && (second === 'prism' || second === 'clawd' || second === 'duo')) {
+    if (second !== 'duo' && !LOCAL_PRISM_PETS) {
+      return { text: 'Facet: this pet mode requires the local Prism art. See the test repository README.' }
+    }
+    const shown: Parts = { ...(await read($, parts)), pets: true, pet: second as Pet }
+    await $.store.set(STORE_PARTS, shown)
+    await update($, parts, () => shown)
+
+    return { text: `Facet: pets ${second}` }
+  }
+  if (first === 'hud' || first === 'pets' || first === 'spinner' || first === 'fold' || first === 'toolrows') {
+    if (second !== 'on' && second !== 'off') {
+      return { text: `Usage: /facet ${first} on|off` }
+    }
+    const shown: Parts = { ...DEFAULT_PARTS, ...(await read($, parts)), [first]: second === 'on' }
+    await $.store.set(STORE_PARTS, shown)
+    await update($, parts, () => shown)
+
+    return { text: `Facet: ${first} ${second}` }
+  }
+  if (first === 'sound' && second === 'tool') {
+    if (third !== 'on' && third !== 'off') {
+      return { text: 'Usage: /facet sound tool on|off — a very soft tick as a tool starts, with the chimes on.' }
+    }
+    await $.store.set(STORE_SOUND_TOOL, third === 'on')
+
+    return { text: `Facet: ${await apply($)} · tool cue ${third}` }
+  }
+  if (first === 'accent') {
+    if (!isAccent(second)) {
+      return { text: `Usage: /facet accent <${Object.keys(ACCENT_TONES).join('|')}> — the accent colour of the whole look (follow keeps the look's own).` }
+    }
+    await $.store.set(STORE_ACCENT, second)
+
+    return { text: `Facet: ${await apply($)} · accent ${second}` }
+  }
+  if (first === 'corner') {
+    if (!isCorner(second)) {
+      return { text: `Usage: /facet corner <${Object.keys(CORNER_PRESETS).join('|')}> — how round your message bubbles and the tool rows are.` }
+    }
+    await $.store.set(STORE_CORNER, second)
+
+    return { text: `Facet: ${await apply($)} · corner ${second}` }
+  }
+  if (first === 'sound') {
+    if (second !== 'on' && second !== 'off') {
+      return { text: 'Usage: /facet sound on|off — quiet crystal chimes; the app plays them once its speaker is on.' }
+    }
+    await $.store.set(STORE_SOUND, second === 'on')
+
+    return { text: `Facet: ${await apply($)}` }
+  }
+  if (first === 'glass') {
+    const percent = Number(second.replace('%', ''))
+
+    if (second === '' || !Number.isInteger(percent) || percent < GLASS_MIN || percent > GLASS_MAX) {
+      return {
+        text: `Usage: /facet glass <${GLASS_MIN}-${GLASS_MAX}> — how opaque the sidebar and panels are over the glow (default ${DEFAULT_GLASS}; lower shows more glow).`,
+      }
+    }
+    await $.store.set(STORE_GLASS, percent)
+
+    return { text: `Facet: ${await apply($)}` }
+  }
+  if (first === 'blur') {
+    const points = Number(second)
+
+    if (second === '' || !Number.isInteger(points) || points < BLUR_MIN || points > BLUR_MAX) {
+      return {
+        text: `Usage: /facet blur <${BLUR_MIN}-${BLUR_MAX}> — how far the glow blurs behind the sidebar and panels, in points (default ${DEFAULT_BLUR}).`,
+      }
+    }
+    await $.store.set(STORE_BLUR, points)
+
+    return { text: `Facet: ${await apply($)}` }
+  }
+  if (first === 'rim') {
+    if (!isRimTone(second)) {
+      return { text: `Usage: /facet rim <${RIM_TONES.join('|')}> — the colour of the light round the message box.` }
+    }
+    await $.store.set(STORE_RIM, second)
+
+    return { text: `Facet: ${await apply($)} · rim ${second}` }
+  }
+  if (first === 'aura') {
+    const percent = Number(second.replace('%', ''))
+
+    if (second === '' || !Number.isInteger(percent) || percent < 0 || percent > 100) {
+      return { text: `Usage: /facet aura <0-100> — how strong the backdrop glow is (default ${DEFAULT_AURA}; 0 leaves the page plain).` }
+    }
+    await $.store.set(STORE_AURA, percent)
+
+    return { text: `Facet: ${await apply($)} · aura ${percent}%` }
+  }
+  if (!isLook(first)) {
+    return { text: `Unknown look "${first}". Try: ${Object.keys(LOOKS).join(', ')}` }
+  }
+  await $.store.set(STORE_LOOK, first)
+
+  return { text: `Facet: ${await apply($)}` }
 }
 
 export const register: Register = (on, options) => {
@@ -553,8 +909,10 @@ export const register: Register = (on, options) => {
     await apply($, true)
     await $.command.register({
       name: 'facet',
-      description: `Facet theme (Obsidian Prism port): obsidian | warm | obsidian-dark | daylight-crystal | warm-charcoal | warm-alabaster | motion|hud|pets|spinner|fold|toolrows|sound on|off | pets ${LOCAL_PRISM_PETS ? 'prism|clawd|duo' : 'duo'} | glass <10-90> | blur <0-64> | rim <tone> | aura <0-100> | accent <tone> | corner sharp|balanced|soft | sound tool on|off | about`,
+      description: `Facet theme (Obsidian Prism port): obsidian | warm | obsidian-dark | daylight-crystal | warm-charcoal | warm-alabaster | motion off|subtle|standard|ultra | fps 30|60 | hud|pets|spinner|fold|toolrows|menu|sound on|off | pets ${LOCAL_PRISM_PETS ? 'prism|clawd|duo' : 'duo'} | glass <10-90> | blur <0-64> | rim <tone> | aura <0-100> | accent <tone> | corner sharp|balanced|soft | sound tool on|off | about`,
     })
+    // The plugin's settings page: filled from the store the first time, read in after that.
+    if (await syncSettingsPage($).catch(() => false)) await apply($)
     await refreshUsage($, true).catch(() => undefined)
 
     return next(e)
@@ -595,6 +953,8 @@ export const register: Register = (on, options) => {
     if ((await read($, phase)) === 'error') {
       await update($, phase, () => 'idle' as Phase)
     }
+    // Settings saved on the plugin's settings page since the last look take effect now.
+    await followSettingsPage($)
     const rawCmd = e.command?.name ?? (/^\/([a-z0-9-]+)/i.exec(e.text.trimStart())?.[1] ?? '')
     const cmd = rawCmd.toLowerCase()
     if (await playSlashTheater($, cmd, now)) {
@@ -809,6 +1169,9 @@ export const register: Register = (on, options) => {
         activity: bumpActivity(l),
       }))
     }
+    // Opening the settings pane shows what was saved on the plugin's settings page meanwhile.
+    // (Not on draw: a render hook only reads.)
+    if (e.id === SETTINGS_PANE) await followSettingsPage($)
 
     return next(e)
   })
@@ -849,7 +1212,7 @@ export const register: Register = (on, options) => {
 
   // Keep AbovePrompt free of any frosted card; only draw the static fallback rim when motion is off.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    if (e.surface !== 'desktop' || e.props.hasSurvey || e.props.isCollapsed || glowSettings.motion) {
+    if (e.surface !== 'desktop' || e.props.hasSurvey || e.props.isCollapsed || shaderDraws(glowSettings.motion)) {
       return next(e)
     }
     const shown = await read($, parts)
@@ -990,7 +1353,7 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'ContextMenu' }, async ($, e, next) => {
     const selected = e.props.selection?.text.trim()
 
-    if (selected === undefined || selected === '') {
+    if (selected === undefined || selected === '' || (await $.store.get(STORE_MENU).catch(() => undefined)) === false) {
       return next(e)
     }
     const { Box, Button, Text } = $.ui.resolve(e)
@@ -1009,143 +1372,7 @@ export const register: Register = (on, options) => {
     )
   })
 
-  on('command.run', { command: 'facet' }, async ($, e) => {
-    const [first = '', second = '', third = ''] = e.args.trim().toLowerCase().split(/\s+/)
-
-    if (first === '' || first === 'help') {
-      const current = await $.store.get(STORE_LOOK)
-      const list = (Object.entries(LOOKS) as [LookName, (typeof LOOKS)[LookName]][])
-        .map(([key, look]) => `  ${key === current ? '●' : '○'} ${key} — ${look.label}`)
-        .join('\n')
-
-      return { text: `Facet looks:\n${list}\n\n/facet <look> · /facet usage | settings | about · /facet motion|hud|pets|spinner|fold|toolrows|sound on|off · /facet pets ${LOCAL_PRISM_PETS ? 'prism|clawd|duo' : 'duo'} · /facet glass <10-90> · /facet blur <0-64> · /facet rim default|warm|cobalt|iris|amber|mono · /facet aura <0-100> · /facet accent follow|cobalt|iris|amber|mono · /facet corner sharp|balanced|soft · /facet sound tool on|off` }
-    }
-    if (first === 'usage') {
-      const now = await clockNow($)
-      await update($, lead, l => ({
-        clawd: cueActor(l.clawd, 'gaze', false, now),
-        cat: cueActor(l.cat, 'gaze', false, now),
-        activity: bumpActivity(l),
-      }))
-      await $.ui.open({ id: USAGE_PANE, title: USAGE_TITLE })
-      return { text: 'Facet: opened usage pane.' }
-    }
-    if (first === 'settings') {
-      await $.ui.open({ id: SETTINGS_PANE, title: SETTINGS_TITLE })
-      return { text: 'Facet: opened settings pane.' }
-    }
-    if (first === 'about') {
-      return { text: ABOUT }
-    }
-    if (first === 'motion') {
-      if (second !== 'on' && second !== 'off') {
-        return { text: 'Usage: /facet motion on|off' }
-      }
-      await $.store.set(STORE_MOTION, second === 'on')
-
-      return { text: `Facet: ${await apply($)}` }
-    }
-    if (first === 'pets' && (second === 'prism' || second === 'clawd' || second === 'duo')) {
-      if (second !== 'duo' && !LOCAL_PRISM_PETS) {
-        return { text: 'Facet: this pet mode requires the local Prism art. See the test repository README.' }
-      }
-      const shown: Parts = { ...(await read($, parts)), pets: true, pet: second as Pet }
-      await $.store.set(STORE_PARTS, shown)
-      await update($, parts, () => shown)
-
-      return { text: `Facet: pets ${second}` }
-    }
-    if (first === 'hud' || first === 'pets' || first === 'spinner' || first === 'fold' || first === 'toolrows') {
-      if (second !== 'on' && second !== 'off') {
-        return { text: `Usage: /facet ${first} on|off` }
-      }
-      const shown: Parts = { ...DEFAULT_PARTS, ...(await read($, parts)), [first]: second === 'on' }
-      await $.store.set(STORE_PARTS, shown)
-      await update($, parts, () => shown)
-
-      return { text: `Facet: ${first} ${second}` }
-    }
-    if (first === 'sound' && second === 'tool') {
-      if (third !== 'on' && third !== 'off') {
-        return { text: 'Usage: /facet sound tool on|off — a very soft tick as a tool starts, with the chimes on.' }
-      }
-      await $.store.set(STORE_SOUND_TOOL, third === 'on')
-
-      return { text: `Facet: ${await apply($)} · tool cue ${third}` }
-    }
-    if (first === 'accent') {
-      if (!isAccent(second)) {
-        return { text: `Usage: /facet accent <${Object.keys(ACCENT_TONES).join('|')}> — the accent colour of the whole look (follow keeps the look's own).` }
-      }
-      await $.store.set(STORE_ACCENT, second)
-
-      return { text: `Facet: ${await apply($)} · accent ${second}` }
-    }
-    if (first === 'corner') {
-      if (!isCorner(second)) {
-        return { text: `Usage: /facet corner <${Object.keys(CORNER_PRESETS).join('|')}> — how round your message bubbles and the tool rows are.` }
-      }
-      await $.store.set(STORE_CORNER, second)
-
-      return { text: `Facet: ${await apply($)} · corner ${second}` }
-    }
-    if (first === 'sound') {
-      if (second !== 'on' && second !== 'off') {
-        return { text: 'Usage: /facet sound on|off — quiet crystal chimes; the app plays them once its speaker is on.' }
-      }
-      await $.store.set(STORE_SOUND, second === 'on')
-
-      return { text: `Facet: ${await apply($)}` }
-    }
-    if (first === 'glass') {
-      const percent = Number(second.replace('%', ''))
-
-      if (second === '' || !Number.isInteger(percent) || percent < GLASS_MIN || percent > GLASS_MAX) {
-        return {
-          text: `Usage: /facet glass <${GLASS_MIN}-${GLASS_MAX}> — how opaque the sidebar and panels are over the glow (default ${DEFAULT_GLASS}; lower shows more glow).`,
-        }
-      }
-      await $.store.set(STORE_GLASS, percent)
-
-      return { text: `Facet: ${await apply($)}` }
-    }
-    if (first === 'blur') {
-      const points = Number(second)
-
-      if (second === '' || !Number.isInteger(points) || points < BLUR_MIN || points > BLUR_MAX) {
-        return {
-          text: `Usage: /facet blur <${BLUR_MIN}-${BLUR_MAX}> — how far the glow blurs behind the sidebar and panels, in points (default ${DEFAULT_BLUR}).`,
-        }
-      }
-      await $.store.set(STORE_BLUR, points)
-
-      return { text: `Facet: ${await apply($)}` }
-    }
-    if (first === 'rim') {
-      if (!isRimTone(second)) {
-        return { text: `Usage: /facet rim <${RIM_TONES.join('|')}> — the colour of the light round the message box.` }
-      }
-      await $.store.set(STORE_RIM, second)
-
-      return { text: `Facet: ${await apply($)} · rim ${second}` }
-    }
-    if (first === 'aura') {
-      const percent = Number(second.replace('%', ''))
-
-      if (second === '' || !Number.isInteger(percent) || percent < 0 || percent > 100) {
-        return { text: `Usage: /facet aura <0-100> — how strong the backdrop glow is (default ${DEFAULT_AURA}; 0 leaves the page plain).` }
-      }
-      await $.store.set(STORE_AURA, percent)
-
-      return { text: `Facet: ${await apply($)} · aura ${percent}%` }
-    }
-    if (!isLook(first)) {
-      return { text: `Unknown look "${first}". Try: ${Object.keys(LOOKS).join(', ')}` }
-    }
-    await $.store.set(STORE_LOOK, first)
-
-    return { text: `Facet: ${await apply($)}` }
-  })
+  on('command.run', { command: 'facet' }, ($, e) => facetCommand($, e.args))
 
   // The backdrop: the shader plays Prism's glow on the GPU over the SVG scene, which shows
   // alone wherever no shader plays (Reduce Motion, mobile, an older build, a failed shader).
@@ -1165,6 +1392,10 @@ export const register: Register = (on, options) => {
     if (!('Shader' in elements) || elements.Shader === undefined) {
       return picture
     }
+    // Subtle: the glow stands still, the SVG alone.
+    if (!shaderDraws(glowSettings.motion)) {
+      return picture
+    }
     const { Shader } = elements
     const glow = shaderValues({
       palette: await read($, palette),
@@ -1177,7 +1408,13 @@ export const register: Register = (on, options) => {
       pulse,
     })
 
-    return (
+    // fps is fixed in a shader file (30 or 60): backdrop-shader-60.ts is the same shader at 60,
+    // written by tools/sync-shader-fps.mjs.
+    return glowSettings.fps === '60' ? (
+      <Shader module="./backdrop-shader-60.ts" values={glow}>
+        {picture}
+      </Shader>
+    ) : (
       <Shader module="./backdrop-shader.ts" values={glow}>
         {picture}
       </Shader>

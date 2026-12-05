@@ -14,6 +14,8 @@ Facet is a mod for the **Code** tab in Claude Desktop. The test target is Claude
 2. Start a new local session in the Code tab. Confirm Facet is enabled in `/plugin`, then try `/facet obsidian-dark`, `/facet settings`, and `/facet usage`.
 3. Check the backdrop and glass, the footer and transcript styling, and the two companions above the prompt. In the settings pane, try switching a look, then copying and reimporting the settings.
 
+For this ZIP installation, open Facet's settings with `/facet settings` in the Code tab. The Desktop path **Settings → Plugins → Facet → Settings** requires a marketplace installation.
+
 To develop against the cloned folder, run the following from the checkout using Claude Code 2.1.334.
 
 ```sh
@@ -45,7 +47,7 @@ Load the new directory in place of the shared build and run `/facet pets prism` 
 | `warm-charcoal` | Warm Charcoal (pinned) | |
 | `warm-alabaster` | | Warm Alabaster (pinned) |
 
-Other commands: `/facet` lists the looks, `/facet motion on|off` turns the horizon glow backdrop on or off, `/facet glass <10-90>` sets how opaque the sidebar and other frosted panels are over the glow (default 40; lower shows more glow), and `/facet about` shows the credits.
+Other commands: `/facet` lists the looks, `/facet motion off|subtle|standard|ultra` sets how much the horizon glow backdrop moves (`on` is `ultra`), `/facet fps 30|60` caps its frame rate, `/facet menu on|off` adds or removes Facet's right-click entries, `/facet glass <10-90>` sets how opaque the sidebar and other frosted panels are over the glow (default 40; lower shows more glow), and `/facet about` shows the credits.
 
 More look settings, all kept across sessions and also in the settings pane (`/facet settings`):
 - `/facet blur <0-64>`: how far the glow blurs behind the frosted panels.

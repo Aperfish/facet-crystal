@@ -3,7 +3,151 @@
   "version": "0.2.0-test.1",
   "description": "Facet: Obsidian Prism's four themes (Obsidian Dark, Daylight Crystal, Warm Charcoal, Warm Alabaster) and horizon glow, ported to the Claude Code desktop app. GPL-3.0-only.",
   "license": "GPL-3.0-only",
-  "author": { "name": "Facet contributors" },
+  "author": {
+    "name": "Facet contributors"
+  },
   "types": "./types/index.d.ts",
-  "repository": "https://github.com/Aperfish/facet-test"
+  "repository": "https://github.com/Aperfish/facet-test",
+  "userConfig": {
+    "look": {
+      "type": "string",
+      "title": "外观 · 主题",
+      "description": "自动版随系统明暗切换，带「固定」的只用一种。",
+      "default": "obsidian",
+      "options": [
+        "obsidian",
+        "warm",
+        "obsidian-dark",
+        "daylight-crystal",
+        "warm-charcoal",
+        "warm-alabaster"
+      ]
+    },
+    "accent": {
+      "type": "string",
+      "title": "外观 · 强调色",
+      "description": "整套主题的强调色；跟随主题就用主题自己的。 follow 跟随主题 · cobalt 钴蓝 · iris 鸢尾紫 · amber 琥珀 · mono 素灰",
+      "default": "follow",
+      "options": [
+        "follow",
+        "cobalt",
+        "iris",
+        "amber",
+        "mono"
+      ]
+    },
+    "corner": {
+      "type": "string",
+      "title": "外观 · 圆角",
+      "description": "消息气泡和工具行的圆角大小。 sharp 利落 · balanced 均衡 · soft 圆润",
+      "default": "balanced",
+      "options": [
+        "sharp",
+        "balanced",
+        "soft"
+      ]
+    },
+    "aura": {
+      "type": "number",
+      "title": "外观 · 背景光晕强度",
+      "description": "0 关掉光晕，页面保持纯色。（0 到 100 的整数，默认 70）",
+      "default": 70
+    },
+    "motion": {
+      "type": "string",
+      "title": "外观 · 动效档位",
+      "description": "关闭没有背景光晕；克制只留静止的光晕；标准让光晕流动，不带回复开始时的光涌和长任务结束的回波；完整全开。系统开了「减少动态效果」时会停下来。 off 关闭 · subtle 克制 · standard 标准 · ultra 完整",
+      "default": "ultra",
+      "options": [
+        "off",
+        "subtle",
+        "standard",
+        "ultra"
+      ]
+    },
+    "fps": {
+      "type": "string",
+      "title": "外观 · 帧率上限",
+      "description": "流动光晕每秒最多画几帧，60 更顺滑也更耗电；动效在标准或完整时才有用。",
+      "default": "30",
+      "options": [
+        "30",
+        "60"
+      ]
+    },
+    "glass": {
+      "type": "number",
+      "title": "外观 · 面板不透明度",
+      "description": "侧边栏等磨砂面板盖在光晕上的不透明度，越低越透。（10 到 90 的整数，默认 40）",
+      "default": 40
+    },
+    "blur": {
+      "type": "number",
+      "title": "外观 · 玻璃模糊",
+      "description": "磨砂面板后面光晕的模糊程度。（0 到 64 的整数，默认 28）",
+      "default": 28
+    },
+    "rim": {
+      "type": "string",
+      "title": "外观 · 输入框光色",
+      "description": "输入框一圈光边的颜色。 default 默认 · warm 暖光 · cobalt 钴蓝 · iris 鸢尾紫 · amber 琥珀 · mono 素灰",
+      "default": "default",
+      "options": [
+        "default",
+        "warm",
+        "cobalt",
+        "iris",
+        "amber",
+        "mono"
+      ]
+    },
+    "pets": {
+      "type": "boolean",
+      "title": "工作区 · 桌宠",
+      "description": "输入框上方的两只像素伙伴。",
+      "default": true
+    },
+    "spinner": {
+      "type": "boolean",
+      "title": "工作区 · 水晶加载图标",
+      "description": "工作中显示旋转的棱镜水晶。",
+      "default": true
+    },
+    "fold": {
+      "type": "boolean",
+      "title": "工作区 · 长内容折叠",
+      "description": "48 行以上的代码块和长输出折起来。",
+      "default": true
+    },
+    "toolrows": {
+      "type": "boolean",
+      "title": "工作区 · 工具行增强",
+      "description": "工具行的状态圆点和徽标。",
+      "default": true
+    },
+    "menu": {
+      "type": "boolean",
+      "title": "工作区 · 右键菜单",
+      "description": "右键菜单里的「/btw 追问选中内容」和打开 Facet 用量、设置的入口。",
+      "default": true
+    },
+    "hud": {
+      "type": "boolean",
+      "title": "模块 · 底部统计栏",
+      "description": "速度、token、缓存命中率，和输入框的棱镜光边。",
+      "default": true
+    },
+    "sound": {
+      "type": "boolean",
+      "title": "模块 · 水晶提示音",
+      "description": "回合结束、出错、等你回答时的轻声提示。",
+      "default": false
+    },
+    "soundTool": {
+      "type": "boolean",
+      "title": "模块 · 工具调用轻响",
+      "description": "每次开始调用工具时轻轻一响，要先开提示音。",
+      "default": false
+    }
+  }
 }

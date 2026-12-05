@@ -15,6 +15,8 @@
 // blend in linear light with a filmic highlight roll-off and a faint dither (ripple-core.js);
 // the prism loop's green stop and the daylight ink's sky-blue stop; a surge as a reply starts
 // and an echo wave when a long task finishes; the water refracts the horizon and dot field.
+// Modified 2026-12-06: the water's per-frame constants are named so tools/sync-shader-fps.mjs can
+// write the 60 fps file.
 
 import {
   atan,
@@ -195,18 +197,24 @@ function film(c: number): vec3 {
  * The water: height in x, last frame's height in y. A press drops one bold wave and a moving
  * pointer stirs a faint trail; the damping takes both out within a second or so.
  */
+// The water steps once a frame, so its constants are per frame at this file's rate (30 fps).
+// tools/sync-shader-fps.mjs writes backdrop-shader-60.ts with them scaled to 60, the same in time.
+const WAVE = 0.42
+const DAMP = 0.955
+const TRAIL = 0.12
+
 const water: Buffer = buffer({ scale: 0.25, float: 16, filter: 'linear' }, p => {
   const c = vec2(p.cell)
   const here = vec4(water.at(c))
   const around4 =
     water.at(c + vec2(1, 0)).x + water.at(c - vec2(1, 0)).x + water.at(c + vec2(0, 1)).x + water.at(c - vec2(0, 1)).x
-  let next = (2 * here.x - here.y + 0.42 * (around4 - 4 * here.x)) * 0.955
+  let next = (2 * here.x - here.y + WAVE * (around4 - 4 * here.x)) * DAMP
   for (const one of pointers) {
     const d = length(p.point - one.at)
     const isNew = one.down * (1 - step(0.000001, one.age))
     const press = isNew * exp(-(d * d) / (2 * 9 * 9)) * 1.1
     const speed = min(length(one.at - one.was) / 18, 1)
-    const trail = (1 - one.down) * (1 - step(0.000001, one.gone)) * speed * exp(-(d * d) / (2 * 7 * 7)) * 0.12
+    const trail = (1 - one.down) * (1 - step(0.000001, one.gone)) * speed * exp(-(d * d) / (2 * 7 * 7)) * TRAIL
     next = next - press - trail
   }
   next = clamp(next, -1.5, 1.5) * (1 - still)

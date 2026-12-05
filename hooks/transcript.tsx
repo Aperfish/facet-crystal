@@ -16,6 +16,7 @@
 // Modified 2026-12-05: command-output folding follows the `fold` switch; each code block's
 // box keyed; a breathing ring on the running tool dot; fold-bar buttons light in the
 // palette's accent on hover; long Glob and WebFetch results fold too.
+// Modified 2026-12-06: the right-click rows follow the menu switch.
 
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
@@ -36,6 +37,7 @@ import {
   remember,
 } from './transcript-fold.js'
 import { SPECTRUM } from './hud.js'
+import { STORE_MENU } from './settings-schema.js'
 
 /** The same parts atom as register.tsx's; `fold` and `toolrows` switch these decorations. */
 const parts = atom({ plugin: 'facet', key: 'parts' } as const, {
@@ -375,7 +377,7 @@ export const register: Register = on => {
     const wantsQuote = selected !== ''
     const wantsCode = code?.isBlock === true
 
-    if (!wantsQuote && !wantsCode) {
+    if ((!wantsQuote && !wantsCode) || (await $.store.get(STORE_MENU).catch(() => undefined)) === false) {
       return next(e)
     }
     const { Box, Button, Text } = $.ui.resolve(e)

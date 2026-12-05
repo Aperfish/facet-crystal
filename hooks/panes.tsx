@@ -15,17 +15,43 @@
 // from 70%; prompt-cache miss causes and recache size; TTFT, latest, 5-step and session
 // speeds; the gateway spend limit; off-grid glass/blur/aura values kept in their selects.
 // Modified 2026-12-05: accent, corner and tool-cue controls; the three in config copy and import.
+// Modified 2026-12-05: the settings pane rebuilt on Prism's control-center logic (settings-panel.js):
+// rows drawn from one schema, the three scene presets, sub-tabs kept across sessions, changes
+// applied as one batch, and a lenient import that also reads the older format and Prism's own.
+// Modified 2026-12-05: buttons call /facet's handler directly; $.command.run skipped it.
+// Modified 2026-12-05: a batch writes the plugin's settings page once, after its last command.
+// Modified 2026-12-05: a press first takes in what was saved on that page since the pane drew.
+// Modified 2026-12-06: the right-click entries follow the menu switch.
 
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderElement, RenderInput } from 'claude-code'
 
 import type { Lead, Palette, Parts } from '../types'
 import { EMPTY_TELEMETRY, formatTokens, ringSvg } from './hud.js'
-import { RIM_TONES } from './backdrop.js'
-import { ACCENT_TONES, CORNER_PRESETS, DEFAULT_ACCENT, DEFAULT_CORNER, DEFAULT_LOOK, LOOKS, MODES } from './palettes.js'
+import { DEFAULT_LOOK, LOOKS, MODES } from './palettes.js'
 import { SETTINGS_PANE, SETTINGS_TITLE, USAGE_PANE, USAGE_TITLE } from './panes-ids.js'
-import { exportConfig, importSummary, parseConfig } from './panes-config.js'
-import { LOCAL_PRISM_PETS } from './pet-mode.js'
+// /facet's own handler, called directly: the engine skips a plugin's own hooks on that plugin's
+// own $.command.run, so a button sent through it reached no Facet handler. (A cycle, safe: these
+// are only called from a press, long after both modules have loaded.)
+import { followSettingsPage, runFacetCommand, writeSettingsPage } from './register'
+import {
+  commandsFor,
+  exportConfig,
+  importSummary,
+  PART_KEYS,
+  parseImport,
+  PRESET_LABELS,
+  presetActive,
+  SCENE_PRESETS,
+  SETTINGS_KEYS,
+  SETTINGS_SCHEMA,
+  SETTINGS_TABS,
+  settingsFrom,
+  STORE_MENU,
+  STORE_TAB,
+  tabOf,
+} from './settings-schema.js'
+import type { PresetId, SettingKey, Settings, SettingValue, TabId } from './settings-schema.js'
 import {
   cacheLeft,
   countList,
@@ -80,9 +106,6 @@ const ABOUT_LINES = [
   '与 RMvdesi、Anthropic、Google 均无隶属或背书关系。',
 ]
 
-const GLASS_STEPS = ['10', '20', '30', '40', '50', '60', '70', '80', '90']
-const AURA_STEPS = Array.from({ length: 11 }, (_, i) => String(i * 10))
-const BLUR_STEPS = Array.from({ length: 17 }, (_, i) => String(i * 4))
 /** From this context fill the usage pane offers to compact now. */
 const COMPACT_FROM = 70
 
@@ -103,6 +126,8 @@ export const register: Register = on => {
   // Two rows in the right-click menu; the rows beneath (/btw, the transcript's) stay.
   on('ui.render', { component: 'ContextMenu' }, async ($, e, next) => {
     const beneath = await next(e)
+
+    if ((await $.store.get(STORE_MENU).catch(() => undefined)) === false) return beneath
     const { Box, Button } = $.ui.resolve(e)
 
     return (
@@ -352,21 +377,40 @@ async function drawUsage($: EngineInterface, e: PaneInput) {
   )
 }
 
-/** Runs /facet with `args`, then redraws what reads the store. */
-async function facet($: EngineInterface, args: string) {
-  await $.command.run({ command: 'facet', args })
+/**
+ * Prism's applyBatch: every changed key of `patch` through /facet's handler, in the table's order,
+ * then one redraw. Returns how many keys it changed.
+ */
+async function applyPatch($: EngineInterface, patch: Partial<Settings>, drawn: Settings): Promise<number> {
+  // A value saved on the plugin's settings page since the pane drew comes in first.
+  const current = (await followSettingsPage($)) ? await currentSettings($) : drawn
+  const commands = commandsFor(patch, current)
+
+  for (const args of commands) {
+    await runFacetCommand($, args)
+  }
+  // The plugin's settings page follows once for the whole batch.
+  if (commands.length > 0) await writeSettingsPage($).catch(() => false)
   await $.ui.invalidate('ui.render')
+  return commands.length
 }
 
-/** Applies pasted settings JSON field by field through /facet, then says what went in. */
-async function importConfig($: EngineInterface, text: string) {
-  const result = parseConfig(text, Object.keys(LOOKS), RIM_TONES, Object.keys(ACCENT_TONES), Object.keys(CORNER_PRESETS))
+/** Applies pasted settings leniently, as Prism's import, then says what went in and what was skipped. */
+async function importConfig($: EngineInterface, text: string, current: Settings) {
+  const result = parseImport(text)
+  const changed = result.error === undefined ? await applyPatch($, result.patch, current) : 0
 
-  for (const args of result.commands) {
-    await $.command.run({ command: 'facet', args })
-  }
-  $.ui.toast(importSummary(result))
-  await $.ui.invalidate('ui.render')
+  $.ui.toast(importSummary(result, changed))
+}
+
+/** Every setting as it stands: the store's values and the session's parts, each checked against the table. */
+async function currentSettings($: EngineInterface): Promise<Settings> {
+  const storeKeys = SETTINGS_KEYS.filter(key => key !== 'pet' && !PART_KEYS.includes(key))
+  const values = await Promise.all(storeKeys.map(key => $.store.get(key).catch(() => undefined)))
+  const stored: Record<string, unknown> = {}
+
+  storeKeys.forEach((key, i) => { stored[key] = values[i] })
+  return settingsFrom(stored, await read($, parts))
 }
 
 async function drawSettings($: EngineInterface, e: PaneInput) {
@@ -375,162 +419,150 @@ async function drawSettings($: EngineInterface, e: PaneInput) {
   const Svg = 'Svg' in elements ? elements.Svg : undefined
   const pic = (key: string | undefined, source: string, alt: string, width: number, height: number) =>
     Svg === undefined ? <Box key={key} /> : <Svg key={key} source={source} alt={alt} width={width} height={height} />
-  const shown = await read($, parts)
-  const sound = (await $.store.get('sound')) === true
-  const look = await storedLook($)
-  const motion = (await $.store.get('motion')) !== false
-  const storedGlass = await $.store.get('glass')
-  const glass = typeof storedGlass === 'number' ? String(storedGlass) : '40'
-  const storedBlur = await $.store.get('blur')
-  const blur = typeof storedBlur === 'number' ? String(storedBlur) : '28'
-  const storedRim = await $.store.get('rim')
-  const rim = typeof storedRim === 'string' && (RIM_TONES as readonly string[]).includes(storedRim) ? storedRim : 'default'
-  const storedAura = await $.store.get('aura')
-  const aura = typeof storedAura === 'number' && Number.isInteger(storedAura) && storedAura >= 0 && storedAura <= 100 ? storedAura : 70
-  const storedAccent = await $.store.get('accent')
-  const accent = typeof storedAccent === 'string' && storedAccent in ACCENT_TONES ? storedAccent : DEFAULT_ACCENT
-  const storedCorner = await $.store.get('corner')
-  const corner = typeof storedCorner === 'string' && storedCorner in CORNER_PRESETS ? storedCorner : DEFAULT_CORNER
-  const soundTool = (await $.store.get('soundTool')) === true
-  const head = (label: string) => (
-    <Text key={`h-${label}`} weight="semibold">
-      {label}
-    </Text>
-  )
-  const card = (key: string, children: RenderElement) => (
-    <Box key={key} flexDirection="column" borderStyle="round" borderColor="border" paddingX={1}>
-      {children}
-    </Box>
-  )
+  const current = await currentSettings($)
+  const tab = tabOf(await $.store.get(STORE_TAB).catch(() => undefined))
 
   if (e.props.placement === 'widget') {
-    return <Text weight="semibold">{`Facet · ${LOOKS[look].label}`}</Text>
+    return <Text weight="semibold">{`Facet · ${LOOKS[current.look as keyof typeof LOOKS].label}`}</Text>
   }
-  const toggle = (key: 'hud' | 'pets' | 'spinner' | 'fold' | 'toolrows' | 'motion' | 'sound', label: string, isOn: boolean) => (
-    <Button key={`toggle-${key}`} onPress={() => facet($, `${key} ${isOn ? 'off' : 'on'}`)}>
-      {`${isOn ? '●' : '○'} ${label}`}
-    </Button>
-  )
+  const set = (key: SettingKey, value: SettingValue) => applyPatch($, { [key]: value }, current)
+  const pickTab = async (id: TabId) => {
+    await $.store.set(STORE_TAB, id)
+    await $.ui.invalidate('ui.render')
+  }
 
-  return (
-    <Box flexDirection="column" gap={1} paddingX={1}>
-      {card(
-        'set-look',
-        <Box flexDirection="column">
-          {head('主题')}
-          {(Object.keys(LOOKS) as (keyof typeof LOOKS)[]).map(key => {
-            const one = LOOKS[key]
+  /** Prism's row: title and description, then its control (a switch, a row of segments or a select). */
+  const row = (key: SettingKey) => {
+    const spec = SETTINGS_SCHEMA[key]
+    const value = current[key]
+    const note = key === 'soundTool' && current.sound !== true ? `${spec.desc}（提示音现在是关的）` : spec.desc
+    let control: RenderElement
+
+    if (spec.control === 'switch') {
+      control = (
+        <Button key={`toggle-${key}`} variant={value === true ? 'primary' : 'secondary'} onPress={() => set(key, value !== true)}>
+          {value === true ? '● 开' : '○ 关'}
+        </Button>
+      )
+    } else if (spec.control === 'select') {
+      const values = withValue((spec.options ?? []).map(([v]) => String(v)), String(value))
+      const label = (v: string) => spec.options?.find(([o]) => String(o) === v)?.[1] ?? v
+
+      control = (
+        <Select
+          key={`select-${key}`}
+          label={spec.title}
+          value={String(value)}
+          options={values.map(v => ({ value: v, label: label(v) }))}
+          onSelect={v => set(key, Number(v))}
+        />
+      )
+    } else if (spec.control === 'looks') {
+      control = (
+        <Box key={`looks-${key}`} flexDirection="column">
+          {(Object.keys(LOOKS) as (keyof typeof LOOKS)[]).map(name => {
+            const one = LOOKS[name]
             const modes = [one.dark, one.light].filter((m): m is keyof typeof MODES => m !== undefined)
 
             return (
-              <Box key={`look-${key}`} flexDirection="row" alignItems="center" gap={1}>
-                {modes.map(m => pic(`swatch-${key}-${m}`, swatchSvg(MODES[m]), `${one.label} ${MODES[m].label}`, 44, 26))}
-                <Button key={`pick-${key}`} onPress={() => facet($, key)}>
-                  {`${key === look ? '●' : '○'} ${one.label}`}
+              <Box key={`look-${name}`} flexDirection="row" alignItems="center" gap={1}>
+                {modes.map(m => pic(`swatch-${name}-${m}`, swatchSvg(MODES[m]), `${one.label} ${MODES[m].label}`, 44, 26))}
+                <Button key={`seg-look-${name}`} variant={name === value ? 'primary' : 'secondary'} onPress={() => set('look', name)}>
+                  {one.label}
                 </Button>
               </Box>
             )
           })}
-        </Box>,
-      )}
+        </Box>
+      )
+    } else {
+      // An int's off-grid value (an /facet aura 50, say) gets a segment of its own, so one is always lit.
+      const options = [...(spec.options ?? [])]
 
-      {card(
-        'set-parts',
-        <Box flexDirection="column">
-          {head('组件')}
-          {toggle('hud', '底部统计栏（速度 / token / 缓存）', shown.hud)}
-          {toggle('pets', '桌宠', shown.pets)}
-          {toggle('spinner', '水晶加载图标', shown.spinner)}
-          {toggle('fold', '长代码块折叠', shown.fold)}
-          {toggle('toolrows', '工具行增强', shown.toolrows)}
-          {toggle('motion', '背景动效', motion)}
-          {LOCAL_PRISM_PETS && <Select
-            key="pet"
-            label="桌宠"
-            value={shown.pet}
-            options={[
-              { value: 'prism', label: 'Prism（Clawd + 猫）' },
-              { value: 'clawd', label: 'Clawd' },
-              { value: 'duo', label: 'Shard + Mochi' },
-            ]}
-            onSelect={value => facet($, `pets ${value}`)}
-          />}
-        </Box>,
-      )}
+      if (!options.some(([v]) => v === value)) {
+        options.push([value, typeof value === 'number' ? `${value}%` : String(value)])
+        options.sort(([a], [b]) => (typeof a === 'number' && typeof b === 'number' ? a - b : 0))
+      }
+      control = (
+        <Box key={`seg-${key}`} flexDirection="row" flexWrap="wrap" gap={1}>
+          {options.map(([v, label]) => (
+            <Button key={`seg-${key}-${String(v)}`} variant={v === value ? 'primary' : 'secondary'} onPress={() => set(key, v)}>
+              {label}
+            </Button>
+          ))}
+        </Box>
+      )
+    }
+    return (
+      <Box key={`row-${key}`} flexDirection="column">
+        <Box key={`row-${key}-head`} flexDirection="row" flexWrap="wrap" justifyContent="space-between" alignItems="center" gap={1}>
+          <Box key={`row-${key}-text`} flexDirection="column" flexGrow={1}>
+            <Text key={`row-${key}-title`} weight="semibold">{spec.title}</Text>
+            <Text key={`row-${key}-desc`} dimColor>{note}</Text>
+          </Box>
+          {spec.control === 'switch' ? control : null}
+        </Box>
+        {spec.control === 'switch' ? null : control}
+      </Box>
+    )
+  }
+  const card = (key: string, children: RenderElement) => (
+    <Box key={key} flexDirection="column" gap={1} borderStyle="round" borderColor="border" paddingX={1}>
+      {children}
+    </Box>
+  )
+  const shownTab = SETTINGS_TABS.find(t => t.id === tab) ?? SETTINGS_TABS[0]
+  const keys = shownTab.keys.filter(key => !SETTINGS_SCHEMA[key].hidden)
 
-      {card(
-        'set-glass',
-        <Box flexDirection="column">
-          {head('玻璃')}
-          <Select
-            key="glass"
-            label="面板不透明度 %"
-            value={glass}
-            options={withValue(GLASS_STEPS, glass).map(value => ({ value, label: `${value}%` }))}
-            onSelect={value => facet($, `glass ${value}`)}
-          />
-          <Select
-            key="blur"
-            label="玻璃模糊"
-            value={blur}
-            options={withValue(BLUR_STEPS, blur).map(value => ({ value, label: value === '0' ? '关' : value }))}
-            onSelect={value => facet($, `blur ${value}`)}
-          />
-          <Select
-            key="rim"
-            label="输入框光色"
-            value={rim}
-            options={RIM_TONES.map(value => ({ value, label: value }))}
-            onSelect={value => facet($, `rim ${value}`)}
-          />
-          <Select
-            key="aura"
-            label="背景光晕强度"
-            value={String(aura)}
-            options={withValue(AURA_STEPS, String(aura)).map(value => ({ value, label: value === '0' ? '关' : `${value}%` }))}
-            onSelect={value => facet($, `aura ${value}`)}
-          />
-        </Box>,
-      )}
+  return (
+    <Box flexDirection="column" gap={1} paddingX={1}>
+      {/* Prism's top deck: the scene presets, then the sub-tabs. */}
+      <Box key="presets" flexDirection="row" flexWrap="wrap" alignItems="center" gap={1}>
+        <Text key="presets-label" dimColor>场景预设</Text>
+        {(Object.keys(SCENE_PRESETS) as PresetId[]).map(id => (
+          <Button
+            key={`preset-${id}`}
+            variant={presetActive(current, id) ? 'primary' : 'secondary'}
+            onPress={() => applyPatch($, SCENE_PRESETS[id], current)}
+          >
+            {PRESET_LABELS[id]}
+          </Button>
+        ))}
+      </Box>
+      <Box key="tabs" flexDirection="row" flexWrap="wrap" gap={1}>
+        {SETTINGS_TABS.map(t => (
+          <Button key={`tab-${t.id}`} variant={t.id === tab ? 'primary' : 'secondary'} onPress={() => pickTab(t.id)}>
+            {t.title}
+          </Button>
+        ))}
+      </Box>
 
-      {card(
-        'set-shape',
-        <Box flexDirection="column">
-          {head('强调色与圆角')}
-          <Select
-            key="accent"
-            label="强调色"
-            value={accent}
-            options={Object.entries(ACCENT_TONES).map(([value, tone]) => ({ value, label: tone.label }))}
-            onSelect={value => facet($, `accent ${value}`)}
-          />
-          <Select
-            key="corner"
-            label="圆角"
-            value={corner}
-            options={Object.entries(CORNER_PRESETS).map(([value, preset]) => ({
-              value,
-              label: `${preset.label}（气泡 ${preset.bubble} · 工具行 ${preset.toolRow}）`,
-            }))}
-            onSelect={value => facet($, `corner ${value}`)}
-          />
-        </Box>,
-      )}
+      {shownTab.id === 'about'
+        ? card(
+          'set-about',
+          <Box flexDirection="column">
+            <Text key="about-head" weight="semibold">关于</Text>
+            {ABOUT_LINES.map((line, i) => (
+              <Text key={`about-${i}`} dimColor>
+                {line}
+              </Text>
+            ))}
+          </Box>,
+        )
+        : card(`set-${shownTab.id}`, <Box flexDirection="column" gap={1}>{keys.map(row)}</Box>)}
 
+      {/* Prism's config footer: export and import, under every tab. */}
       {card(
         'set-config',
         <Box flexDirection="column">
-          {head('配置')}
-          {toggle('sound', '水晶提示音', sound)}
-          <Button key="toggle-sound-tool" onPress={() => facet($, `sound tool ${soundTool ? 'off' : 'on'}`)}>
-            {`${soundTool ? '●' : '○'} 工具调用轻响${sound ? '' : '（需先开提示音）'}`}
-          </Button>
+          <Text key="config-head" weight="semibold">配置</Text>
+          <Text key="config-hint" dimColor>复制成 JSON 备份或分享；粘贴 Facet 或 Prism 导出的配置导入，认不出的字段会跳过。</Text>
           <Button
             key="config-copy"
             onPress={async press => {
-              const copied = await $.ui.copy({ text: exportConfig({ look, ...shown, motion, glass: Number(glass), blur: Number(blur), rim, aura, sound, soundTool, accent, corner }), surface: press.surface })
+              const now = await $.clock.now().catch(() => Date.now())
+              const copied = await $.ui.copy({ text: exportConfig(current, now), surface: press.surface })
               if (copied.isCopied) {
-                const now = await $.clock.now().catch(() => Date.now())
                 await update($, lead, l => ({
                   ...l,
                   clawd: { ...l.clawd, kind: 'codeCopied' as const, at: l.clawd.beat, n: l.clawd.n + 1, mirror: false, since: now },
@@ -545,22 +577,10 @@ async function drawSettings($: EngineInterface, e: PaneInput) {
           <Input
             key="config-import"
             label="导入配置"
-            placeholder="粘贴复制的配置 JSON，回车导入"
+            placeholder="粘贴配置 JSON，回车导入"
             submitLabel="导入"
-            onSubmit={text => importConfig($, text)}
+            onSubmit={text => importConfig($, text, current)}
           />
-        </Box>,
-      )}
-
-      {card(
-        'set-about',
-        <Box flexDirection="column">
-          {head('关于')}
-          {ABOUT_LINES.map((line, i) => (
-            <Text key={`about-${i}`} dimColor>
-              {line}
-            </Text>
-          ))}
         </Box>,
       )}
 
