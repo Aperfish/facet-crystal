@@ -102,7 +102,7 @@ const STORE_SOUND_TOOL = 'soundTool'
 const STORE_FPS = 'fps'
 /** The look apply() last set, with what the backdrop reads, for the next session's first moment. */
 const STORE_LOOK_CACHE = 'lookCache'
-/** Set once the settings page has been filled from the store: from then on the page leads at session.start. */
+/** True after the first fill succeeds, or 'partial' while refused rows still need a retry. */
 const STORE_PAGE_SYNCED = 'settingsPageSynced'
 // The settings page as Facet last saw it, by field: a row that differs from it was saved there.
 const STORE_PAGE_SEEN = 'settingsPageSeen'
@@ -641,18 +641,20 @@ export async function writeSettingsPage($: EngineInterface): Promise<boolean> {
 
 /**
  * Copies into the store what was saved on the settings page since Facet last saw it: a row that
- * differs from that snapshot. With no snapshot yet (a page filled by an older build), a row that
- * differs from the store counts. Only once the page was first filled, so its defaults never win.
+ * differs from that snapshot. A partial first fill also records the values it saw, so one
+ * refused row does not prevent changes to the rest of the page from being read.
  * Resolves whether the store changed.
  */
 async function pullSettingsPage($: EngineInterface): Promise<boolean> {
-  if ((await $.store.get(STORE_PAGE_SYNCED).catch(() => undefined)) !== true) return false
+  const sync = await $.store.get(STORE_PAGE_SYNCED).catch(() => undefined)
+  if (sync !== true && sync !== 'partial') return false
+  const snapshot = await $.store.get(STORE_PAGE_SEEN).catch(() => undefined)
+  const hasSnapshot = typeof snapshot === 'object' && snapshot !== null
   const rows = await settingsPageRows($)
 
   if (rows.size === 0) return false
   const stored = await storedSettings($)
-  const snapshot = await $.store.get(STORE_PAGE_SEEN).catch(() => undefined)
-  const seen: Record<string, unknown> = typeof snapshot === 'object' && snapshot !== null ? { ...snapshot } : { ...stored }
+  const seen: Record<string, unknown> = hasSnapshot ? { ...snapshot } : { ...stored }
   const saved: Record<string, unknown> = {}
 
   for (const [field, row] of rows) {
@@ -662,24 +664,24 @@ async function pullSettingsPage($: EngineInterface): Promise<boolean> {
   const page = pageSettings(saved)
   const changed = changedKeys(page, stored)
 
-  if (Object.keys(saved).length > 0 || typeof snapshot !== 'object' || snapshot === null) await $.store.set(STORE_PAGE_SEEN, seen)
-  if (changed.length === 0) return false
-  await storeSettings($, Object.fromEntries(changed.map(key => [key, page[key]])))
-  return true
+  if (changed.length > 0) await storeSettings($, Object.fromEntries(changed.map(key => [key, page[key]])))
+  if (Object.keys(saved).length > 0 || !hasSnapshot) await $.store.set(STORE_PAGE_SEEN, seen)
+  return changed.length > 0
 }
 
 /**
- * At session.start: the first time, the page is filled from the store (and marked done only if
- * every row took its value, so a failed write never lets the page's defaults win later). After
- * that the page leads: what was saved there is copied into the store. Resolves whether the
- * store changed, so the caller applies the look again.
+ * At session.start, read page edits before retrying an incomplete first fill. The first
+ * snapshot records the page's defaults, so only edits made after it can override the store.
  */
 async function syncSettingsPage($: EngineInterface): Promise<boolean> {
+  const changed = await pullSettingsPage($)
   if ((await $.store.get(STORE_PAGE_SYNCED).catch(() => undefined)) !== true) {
-    if ((await settingsPageRows($)).size > 0 && (await writeSettingsPage($))) await $.store.set(STORE_PAGE_SYNCED, true)
-    return false
+    if ((await settingsPageRows($)).size > 0) {
+      const filled = await writeSettingsPage($)
+      await $.store.set(STORE_PAGE_SYNCED, filled ? true : 'partial')
+    }
   }
-  return pullSettingsPage($)
+  return changed
 }
 
 /**

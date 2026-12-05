@@ -396,4 +396,3 @@ test('accent tones, corner presets, code themes and the soft tool cue', () => {
   expect(TOOL_CUE.layers[0].gain).toBeLessThanOrEqual(0.04)
   expect(TOOL_CUE.layers[0].release).toBeLessThanOrEqual(0.1)
 })
-

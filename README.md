@@ -14,6 +14,8 @@ Facet is a mod for the **Code** tab in Claude Desktop. The test target is Claude
 2. Start a new local session in the Code tab. Confirm Facet is enabled in `/plugin`, then try `/facet obsidian-dark`, `/facet settings`, and `/facet usage`.
 3. Check the backdrop and glass, the footer and transcript styling, and the two companions above the prompt. In the settings pane, try switching a look, then copying and reimporting the settings.
 
+For this ZIP installation, open Facet's settings with `/facet settings` in the Code tab. The Desktop path **Settings → Plugins → Facet → Settings** requires a marketplace installation.
+
 To develop against the cloned folder, run the following from the checkout using Claude Code 2.1.334.
 
 ```sh

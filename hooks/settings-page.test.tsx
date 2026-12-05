@@ -25,7 +25,7 @@ const KIND = { string: 'choice', number: 'number', boolean: 'boolean' }
  * the page at its defaults unless `pageValues` says otherwise. `deny` lists fields whose write
  * the page refuses. `sets` records each page write as [field, value].
  */
-function engine(on, { stored = {}, pageValues = {}, deny = [], rows: withRows = true } = {}) {
+function engine(on, { stored = {}, pageValues = {}, deny = [], failStoreWrite = () => false, rows: withRows = true } = {}) {
   const box = new Map(Object.entries(stored))
   const states = new Map([['parts', { value: box.get('parts') ?? PARTS, version: 1 }]])
   const fields = userConfigFields()
@@ -33,7 +33,11 @@ function engine(on, { stored = {}, pageValues = {}, deny = [], rows: withRows = 
   const sets = []
 
   on('store.get', (_, e) => ({ value: box.get(e.key) }))
-  on('store.set', (_, e) => (box.set(e.key, e.value), { value: undefined }))
+  on('store.set', (_, e) => {
+    if (failStoreWrite(e.key)) throw new Error(`Could not write ${e.key}`)
+    box.set(e.key, e.value)
+    return { value: undefined }
+  })
   on('state.get', (_, e, next) => (states.has(e.key) ? { value: states.get(e.key) } : next(e)))
   on('state.set', (_, e) => {
     const version = (states.get(e.key)?.version ?? 0) + 1
@@ -117,12 +121,12 @@ test('the first time, the page is filled from the store and marked done', async 
   expect(box.get('parts')).toMatchObject({ pets: false })
 })
 
-test('a refused write leaves the first fill unmarked, so it is tried again next session', async ($, on) => {
+test('a refused write marks the first fill partial, so it is tried again next session', async ($, on) => {
   const { box, sets } = engine(on, { stored: { accent: 'amber', glass: 60 }, deny: ['accent'] })
 
   await $.session.start(START)
   expect(sets).toEqual([['glass', 60]])
-  expect(box.get('settingsPageSynced')).toBeUndefined()
+  expect(box.get('settingsPageSynced')).toBe('partial')
   expect(box.get('accent')).toBe('amber')
 })
 
@@ -222,10 +226,8 @@ test('a write the page refused is not mistaken for a value saved there', async (
 })
 
 test('before the first fill nothing is pulled, so the page defaults never win', async ($, on) => {
-  const { box, pageNow } = engine(on, { stored: { accent: 'amber' }, rows: true, deny: ['accent'] })
+  const { box } = engine(on, { stored: { accent: 'amber' }, pageValues: { glass: 70 }, deny: ['accent'] })
 
-  await $.session.start(START)
-  pageNow.glass = 70
   await $.prompt.submit(SEND)
   expect(box.get('accent')).toBe('amber')
   expect(box.get('glass')).toBeUndefined()
@@ -248,4 +250,35 @@ test('opening the settings pane brings in a page save, and a press after another
   expect(pageNow.accent).toBe('follow')
   expect(sets).toEqual([['accent', 'follow']])
   await ui.unmount()
+})
+
+test('one denied settings row does not discard changes to other rows', async ($, on) => {
+  const { box, pageNow } = engine(on, { stored: { accent: 'amber', glass: 60 }, deny: ['accent'] })
+  await $.session.start(START)
+  pageNow.glass = 55
+  await $.prompt.submit({ text: 'read the settings page' })
+  const afterPrompt = box.get('glass')
+  await $.session.start(START)
+  expect({ afterPrompt, nextPage: pageNow.glass, nextStore: box.get('glass') }).toEqual({
+    afterPrompt: 55, nextPage: 55, nextStore: 55,
+  })
+})
+
+test('a failed store write leaves the page edit available to retry', async ($, on) => {
+  let failGlassWrite = false
+  const { box, pageNow } = engine(on, {
+    stored: { glass: 60 },
+    failStoreWrite: key => failGlassWrite && key === 'glass',
+  })
+  await $.session.start(START)
+  pageNow.glass = 55
+  failGlassWrite = true
+  await $.prompt.submit({ text: 'first attempt' })
+  expect(box.get('glass')).toBe(60)
+  expect(box.get('settingsPageSeen')).toMatchObject({ glass: 60 })
+
+  failGlassWrite = false
+  await $.prompt.submit({ text: 'retry' })
+  expect(box.get('glass')).toBe(55)
+  expect(box.get('settingsPageSeen')).toMatchObject({ glass: 55 })
 })
