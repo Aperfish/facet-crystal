@@ -55,6 +55,9 @@
 // Modified 2026-12-05: a value saved on that page takes effect in the running session (on the next
 // prompt, /facet command, pane press or pane opening), judged against a snapshot of the page so a
 // refused write is never mistaken for a save there.
+// Modified 2026-12-06: Prism's four motion levels (off, subtle: the glow standing still, standard:
+// moving without the reply's surge or a long task's echo, ultra), a 30 or 60 fps cap (two shader files),
+// a switch for Facet's right-click entries, and the defaults and ranges read from the table.
 //
 // This program is free software: you can redistribute it and/or modify it under
 // the terms of the GNU General Public License as published by the Free Software
@@ -82,8 +85,8 @@ import { sceneFor, sceneSvg } from './scene.js'
 import { register as registerHudRow } from './hud-row'
 import { register as registerTranscript } from './transcript'
 import { register as registerPanes } from './panes'
-import { changedKeys, CONFIG_KEYS, PART_KEYS, pageSettings, SETTINGS_KEYS, settingsFrom } from './settings-schema.js'
-import type { SettingKey, Settings, SettingValue } from './settings-schema.js'
+import { changedKeys, CONFIG_KEYS, PART_KEYS, pageSettings, sanitize, SETTINGS_KEYS, SETTINGS_SCHEMA, settingsFrom, STORE_MENU } from './settings-schema.js'
+import type { FrameRate, MotionLevel, SettingKey, Settings, SettingValue } from './settings-schema.js'
 
 const STORE_LOOK = 'look'
 const STORE_MOTION = 'motion'
@@ -96,6 +99,7 @@ const STORE_PARTS = 'parts'
 const STORE_ACCENT = 'accent'
 const STORE_CORNER = 'corner'
 const STORE_SOUND_TOOL = 'soundTool'
+const STORE_FPS = 'fps'
 /** The look apply() last set, with what the backdrop reads, for the next session's first moment. */
 const STORE_LOOK_CACHE = 'lookCache'
 /** Set once the settings page has been filled from the store: from then on the page leads at session.start. */
@@ -199,16 +203,13 @@ function opening<K extends string>(actor: Actor<K>, fits: (kind: K) => boolean, 
   return OVERLAY_LEADS.has(actor.kind) || fits(actor.kind) ? actor.kind : null
 }
 
+// Defaults and ranges come from the settings table (settings-schema.js), the one place they live.
 /** How opaque the frosted panels (sidebar included) are over the glow, in percent. */
-const DEFAULT_GLASS = 40
-const GLASS_MIN = 10
-const GLASS_MAX = 90
+const { default: DEFAULT_GLASS, min: GLASS_MIN = 10, max: GLASS_MAX = 90 } = SETTINGS_SCHEMA.glass as { default: number; min?: number; max?: number }
 /** How far the backdrop blurs behind the frosted panels, in points (ThemeBackdropGlass: 0 to 64). */
-const DEFAULT_BLUR = 28
+const { default: DEFAULT_BLUR, min: BLUR_MIN = 0, max: BLUR_MAX = 64 } = SETTINGS_SCHEMA.blur as { default: number; min?: number; max?: number }
 /** The backdrop glow's strength, in percent: the shader's `aura` value is this over 100. */
-const DEFAULT_AURA = 70
-const BLUR_MIN = 0
-const BLUR_MAX = 64
+const DEFAULT_AURA = SETTINGS_SCHEMA.aura.default as number
 
 const ABOUT =
   'Facet — Claude Code port of Obsidian Prism by RMvdesi (github.com/RMvdesi/obsidian-prism), GPL-3.0-only. ' +
@@ -400,14 +401,36 @@ function isRimTone(value: unknown): value is RimTone {
 }
 
 function auraOf(value: unknown): number {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 100 ? value : DEFAULT_AURA
+  const checked = typeof value === 'number' ? sanitize('aura', value) : undefined
+
+  return checked?.valid ? (checked.value as number) : DEFAULT_AURA
+}
+
+/** A stored motion level; the older switch's true and false read as ultra and off. */
+function motionOf(value: unknown): MotionLevel {
+  const checked = sanitize('motion', value)
+
+  return checked.valid ? (checked.value as MotionLevel) : (SETTINGS_SCHEMA.motion.default as MotionLevel)
+}
+
+function fpsOf(value: unknown): FrameRate {
+  const checked = sanitize('fps', value)
+
+  return checked.valid ? (checked.value as FrameRate) : (SETTINGS_SCHEMA.fps.default as FrameRate)
+}
+
+/** Whether the shader draws at this level: below standard the glow stands still, as an SVG. */
+function shaderDraws(motion: MotionLevel): boolean {
+  return motion === 'standard' || motion === 'ultra'
 }
 
 /**
  * The glow's settings as apply() last set them, for the Backdrop and the band. Module state:
  * a reload runs session.start, and apply() with it, again.
  */
-let glowSettings: { motion: boolean; rimTone: RimTone; aura: number } = { motion: true, rimTone: 'default', aura: DEFAULT_AURA }
+let glowSettings: { motion: MotionLevel; fps: FrameRate; rimTone: RimTone; aura: number } = {
+  motion: 'ultra', fps: '30', rimTone: 'default', aura: DEFAULT_AURA,
+}
 
 /** The mode the current look pins, for the pets' ink; undefined while the look follows the app. */
 let pinnedScheme: 'dark' | 'light' | undefined
@@ -417,6 +440,12 @@ let pulse: Pulse = { n: 0, kind: 0 }
 
 /** A new pulse for the backdrop, and a redraw so the shader hears of it. */
 function firePulse($: EngineInterface, kind: number): void {
+  // Below ultra the decorative waves stay out: no surge as a reply starts, and a long task's
+  // finish is a plain done. The error, done and ask glows say something, so they stay.
+  if (glowSettings.motion !== 'ultra') {
+    if (kind === PULSE_KINDS.start) return
+    if (kind === PULSE_KINDS.longDone) kind = PULSE_KINDS.done
+  }
   pulse = { n: pulse.n + 1, kind }
   $.ui.invalidate('ui.render')
 }
@@ -445,7 +474,12 @@ async function applyCached($: EngineInterface, cached: unknown): Promise<LookCac
   if (!isLookCache(cached)) return undefined
   try {
     const glow = cached.glow
-    glowSettings = { motion: glow.motion !== false, rimTone: isRimTone(glow.rimTone) ? glow.rimTone : 'default', aura: auraOf(glow.aura) }
+    glowSettings = {
+      motion: motionOf(glow.motion),
+      fps: fpsOf(glow.fps),
+      rimTone: isRimTone(glow.rimTone) ? glow.rimTone : 'default',
+      aura: auraOf(glow.aura),
+    }
     await update($, palette, () => cached.scene)
     await $.theme.set(cached.look)
 
@@ -458,18 +492,19 @@ async function applyCached($: EngineInterface, cached: unknown): Promise<LookCac
 async function apply($: EngineInterface, restoreCache = false): Promise<string> {
   const cacheRead = $.store.get(STORE_LOOK_CACHE).catch(() => undefined)
   const restored = restoreCache ? await applyCached($, await cacheRead) : undefined
-  const [stored, storedMotion, storedGlass, storedBlur, storedSound, storedRim, storedAura, cached, storedAccent, storedCorner, storedTool] =
+  const [stored, storedMotion, storedGlass, storedBlur, storedSound, storedRim, storedAura, cached, storedAccent, storedCorner, storedTool, storedFps] =
     await Promise.all([
       $.store.get(STORE_LOOK), $.store.get(STORE_MOTION), $.store.get(STORE_GLASS), $.store.get(STORE_BLUR),
       $.store.get(STORE_SOUND), $.store.get(STORE_RIM), $.store.get(STORE_AURA), cacheRead,
-      $.store.get(STORE_ACCENT), $.store.get(STORE_CORNER), $.store.get(STORE_SOUND_TOOL),
+      $.store.get(STORE_ACCENT), $.store.get(STORE_CORNER), $.store.get(STORE_SOUND_TOOL), $.store.get(STORE_FPS),
     ])
   const name: LookName = isLook(stored) ? stored : DEFAULT_LOOK
-  const motion = storedMotion !== false
+  const level = motionOf(storedMotion)
+  const motion = level !== 'off'
   const glass = glassOf(storedGlass)
   const blur = blurOf(storedBlur)
   const sound = storedSound === true
-  glowSettings = { motion, rimTone: isRimTone(storedRim) ? storedRim : 'default', aura: auraOf(storedAura) }
+  glowSettings = { motion: level, fps: fpsOf(storedFps), rimTone: isRimTone(storedRim) ? storedRim : 'default', aura: auraOf(storedAura) }
   const accent = isAccent(storedAccent) ? storedAccent : DEFAULT_ACCENT
   const corner = isCorner(storedCorner) ? storedCorner : DEFAULT_CORNER
   const soundTool = storedTool === true
@@ -525,7 +560,7 @@ async function apply($: EngineInterface, restoreCache = false): Promise<string> 
     $.ui.invalidate('ui.render')
   }
 
-  return `${LOOKS[name].label}${motion ? ` · glass ${glass}% · blur ${blur}` : ' (still)'}${sound ? ' · chimes' : ''}`
+  return `${LOOKS[name].label}${motion ? ` · motion ${level} · glass ${glass}% · blur ${blur}` : ' (still)'}${sound ? ' · chimes' : ''}`
 }
 
 // ── The plugin's own settings page (userConfig) ──────────────────────────────
@@ -654,7 +689,8 @@ async function syncSettingsPage($: EngineInterface): Promise<boolean> {
  */
 export async function followSettingsPage($: EngineInterface): Promise<boolean> {
   if (!(await pullSettingsPage($).catch(() => false))) return false
-  await apply($)
+  // Never throws: it runs in prompt.submit and ui.open, where a throw would hold the person up.
+  await apply($).catch((error: unknown) => $.ui.log(`Facet: ${String(error)}`))
   return true
 }
 
@@ -692,7 +728,7 @@ export async function runFacetCommand($: EngineInterface, args: string): Promise
       .map(([key, look]) => `  ${key === current ? '●' : '○'} ${key} — ${look.label}`)
       .join('\n')
 
-    return { text: `Facet looks:\n${list}\n\n/facet <look> · /facet usage | settings | about · /facet motion|hud|pets|spinner|fold|toolrows|sound on|off · /facet pets ${LOCAL_PRISM_PETS ? 'prism|clawd|duo' : 'duo'} · /facet glass <10-90> · /facet blur <0-64> · /facet rim default|warm|cobalt|iris|amber|mono · /facet aura <0-100> · /facet accent follow|cobalt|iris|amber|mono · /facet corner sharp|balanced|soft · /facet sound tool on|off` }
+    return { text: `Facet looks:\n${list}\n\n/facet <look> · /facet usage | settings | about · /facet motion off|subtle|standard|ultra · /facet fps 30|60 · /facet hud|pets|spinner|fold|toolrows|menu|sound on|off · /facet pets ${LOCAL_PRISM_PETS ? 'prism|clawd|duo' : 'duo'} · /facet glass <10-90> · /facet blur <0-64> · /facet rim default|warm|cobalt|iris|amber|mono · /facet aura <0-100> · /facet accent follow|cobalt|iris|amber|mono · /facet corner sharp|balanced|soft · /facet sound tool on|off` }
   }
   if (first === 'usage') {
     const now = await clockNow($)
@@ -712,12 +748,34 @@ export async function runFacetCommand($: EngineInterface, args: string): Promise
     return { text: ABOUT }
   }
   if (first === 'motion') {
-    if (second !== 'on' && second !== 'off') {
-      return { text: 'Usage: /facet motion on|off' }
+    const checked = sanitize('motion', second)
+
+    if (second === '' || !checked.valid) {
+      return { text: 'Usage: /facet motion off|subtle|standard|ultra (on is ultra)' }
     }
-    await $.store.set(STORE_MOTION, second === 'on')
+    await $.store.set(STORE_MOTION, checked.value)
 
     return { text: `Facet: ${await apply($)}` }
+  }
+  if (first === 'fps') {
+    const checked = sanitize('fps', second)
+
+    if (second === '' || !checked.valid) {
+      return { text: 'Usage: /facet fps 30|60' }
+    }
+    await $.store.set(STORE_FPS, checked.value)
+    await apply($)
+    $.ui.invalidate('ui.render')
+
+    return { text: `Facet: backdrop at up to ${checked.value} fps` }
+  }
+  if (first === 'menu') {
+    if (second !== 'on' && second !== 'off') {
+      return { text: 'Usage: /facet menu on|off' }
+    }
+    await $.store.set(STORE_MENU, second === 'on')
+
+    return { text: `Facet: right-click entries ${second}` }
   }
   if (first === 'pets' && (second === 'prism' || second === 'clawd' || second === 'duo')) {
     if (second !== 'duo' && !LOCAL_PRISM_PETS) {
@@ -849,7 +907,7 @@ export const register: Register = (on, options) => {
     await apply($, true)
     await $.command.register({
       name: 'facet',
-      description: `Facet theme (Obsidian Prism port): obsidian | warm | obsidian-dark | daylight-crystal | warm-charcoal | warm-alabaster | motion|hud|pets|spinner|fold|toolrows|sound on|off | pets ${LOCAL_PRISM_PETS ? 'prism|clawd|duo' : 'duo'} | glass <10-90> | blur <0-64> | rim <tone> | aura <0-100> | accent <tone> | corner sharp|balanced|soft | sound tool on|off | about`,
+      description: `Facet theme (Obsidian Prism port): obsidian | warm | obsidian-dark | daylight-crystal | warm-charcoal | warm-alabaster | motion off|subtle|standard|ultra | fps 30|60 | hud|pets|spinner|fold|toolrows|menu|sound on|off | pets ${LOCAL_PRISM_PETS ? 'prism|clawd|duo' : 'duo'} | glass <10-90> | blur <0-64> | rim <tone> | aura <0-100> | accent <tone> | corner sharp|balanced|soft | sound tool on|off | about`,
     })
     // The plugin's settings page: filled from the store the first time, read in after that.
     if (await syncSettingsPage($).catch(() => false)) await apply($)
@@ -1152,7 +1210,7 @@ export const register: Register = (on, options) => {
 
   // Keep AbovePrompt free of any frosted card; only draw the static fallback rim when motion is off.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    if (e.surface !== 'desktop' || e.props.hasSurvey || e.props.isCollapsed || glowSettings.motion) {
+    if (e.surface !== 'desktop' || e.props.hasSurvey || e.props.isCollapsed || shaderDraws(glowSettings.motion)) {
       return next(e)
     }
     const shown = await read($, parts)
@@ -1293,7 +1351,7 @@ export const register: Register = (on, options) => {
   on('ui.render', { component: 'ContextMenu' }, async ($, e, next) => {
     const selected = e.props.selection?.text.trim()
 
-    if (selected === undefined || selected === '') {
+    if (selected === undefined || selected === '' || (await $.store.get(STORE_MENU).catch(() => undefined)) === false) {
       return next(e)
     }
     const { Box, Button, Text } = $.ui.resolve(e)
@@ -1332,6 +1390,10 @@ export const register: Register = (on, options) => {
     if (!('Shader' in elements) || elements.Shader === undefined) {
       return picture
     }
+    // Subtle: the glow stands still, the SVG alone.
+    if (!shaderDraws(glowSettings.motion)) {
+      return picture
+    }
     const { Shader } = elements
     const glow = shaderValues({
       palette: await read($, palette),
@@ -1344,7 +1406,13 @@ export const register: Register = (on, options) => {
       pulse,
     })
 
-    return (
+    // fps is fixed in a shader file (30 or 60): backdrop-shader-60.ts is the same shader at 60,
+    // written by tools/sync-shader-fps.mjs.
+    return glowSettings.fps === '60' ? (
+      <Shader module="./backdrop-shader-60.ts" values={glow}>
+        {picture}
+      </Shader>
+    ) : (
       <Shader module="./backdrop-shader.ts" values={glow}>
         {picture}
       </Shader>

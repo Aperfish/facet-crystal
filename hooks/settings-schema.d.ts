@@ -2,10 +2,13 @@
 // Facet — a Claude Code desktop port of Obsidian Prism (https://github.com/RMvdesi/obsidian-prism)
 // Copyright (C) 2026 RMvdesi
 // Modified 2026-12-05: new file, the types of settings-schema.js.
+// Modified 2026-12-06: motion levels, frame rates and the menu switch.
 
 export type SettingKey =
-  | 'look' | 'accent' | 'corner' | 'aura' | 'motion' | 'glass' | 'blur' | 'rim'
-  | 'pet' | 'pets' | 'spinner' | 'fold' | 'toolrows' | 'hud' | 'sound' | 'soundTool'
+  | 'look' | 'accent' | 'corner' | 'aura' | 'motion' | 'fps' | 'glass' | 'blur' | 'rim'
+  | 'pet' | 'pets' | 'spinner' | 'fold' | 'toolrows' | 'menu' | 'hud' | 'sound' | 'soundTool'
+export type MotionLevel = 'off' | 'subtle' | 'standard' | 'ultra'
+export type FrameRate = '30' | '60'
 export type SettingValue = string | number | boolean
 export type Settings = Record<SettingKey, SettingValue>
 
@@ -35,6 +38,8 @@ export type ImportResult = {
 }
 
 export declare const PART_KEYS: readonly SettingKey[]
+export declare const MOTION_LEVELS: readonly MotionLevel[]
+export declare const FRAME_RATES: readonly FrameRate[]
 export declare const SETTINGS_SCHEMA: Readonly<Record<SettingKey, SettingSpec>>
 export declare const SETTINGS_KEYS: readonly SettingKey[]
 export declare const SCENE_PRESETS: Readonly<Record<PresetId, Readonly<Partial<Settings>>>>
@@ -43,6 +48,7 @@ export declare const PRESET_LABELS: Readonly<Record<PresetId, string>>
 export declare const SETTINGS_TABS: readonly [Tab, ...Tab[]]
 export declare const DEFAULT_TAB: TabId
 export declare const STORE_TAB: string
+export declare const STORE_MENU: string
 export declare const CONFIG_SCHEMA: string
 export declare const IMPORT_MAX: number
 

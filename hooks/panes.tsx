@@ -21,6 +21,7 @@
 // Modified 2026-12-05: buttons call /facet's handler directly; $.command.run skipped it.
 // Modified 2026-12-05: a batch writes the plugin's settings page once, after its last command.
 // Modified 2026-12-05: a press first takes in what was saved on that page since the pane drew.
+// Modified 2026-12-06: the right-click entries follow the menu switch.
 
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderElement, RenderInput } from 'claude-code'
@@ -46,6 +47,7 @@ import {
   SETTINGS_SCHEMA,
   SETTINGS_TABS,
   settingsFrom,
+  STORE_MENU,
   STORE_TAB,
   tabOf,
 } from './settings-schema.js'
@@ -124,6 +126,8 @@ export const register: Register = on => {
   // Two rows in the right-click menu; the rows beneath (/btw, the transcript's) stay.
   on('ui.render', { component: 'ContextMenu' }, async ($, e, next) => {
     const beneath = await next(e)
+
+    if ((await $.store.get(STORE_MENU).catch(() => undefined)) === false) return beneath
     const { Box, Button } = $.ui.resolve(e)
 
     return (

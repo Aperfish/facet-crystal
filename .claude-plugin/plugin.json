@@ -54,10 +54,26 @@
       "default": 70
     },
     "motion": {
-      "type": "boolean",
-      "title": "外观 · 背景动效",
-      "description": "地平线光晕缓慢流动；系统开了「减少动态效果」时自动停。",
-      "default": true
+      "type": "string",
+      "title": "外观 · 动效档位",
+      "description": "关闭没有背景光晕；克制只留静止的光晕；标准让光晕流动，不带回复开始时的光涌和长任务结束的回波；完整全开。系统开了「减少动态效果」时会停下来。 off 关闭 · subtle 克制 · standard 标准 · ultra 完整",
+      "default": "ultra",
+      "options": [
+        "off",
+        "subtle",
+        "standard",
+        "ultra"
+      ]
+    },
+    "fps": {
+      "type": "string",
+      "title": "外观 · 帧率上限",
+      "description": "流动光晕每秒最多画几帧，60 更顺滑也更耗电；动效在标准或完整时才有用。",
+      "default": "30",
+      "options": [
+        "30",
+        "60"
+      ]
     },
     "glass": {
       "type": "number",
@@ -107,6 +123,12 @@
       "type": "boolean",
       "title": "工作区 · 工具行增强",
       "description": "工具行的状态圆点和徽标。",
+      "default": true
+    },
+    "menu": {
+      "type": "boolean",
+      "title": "工作区 · 右键菜单",
+      "description": "右键菜单里的「/btw 追问选中内容」和打开 Facet 用量、设置的入口。",
       "default": true
     },
     "hud": {

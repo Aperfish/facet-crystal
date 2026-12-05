@@ -98,7 +98,9 @@ test('every page field is a setting, typed and defaulted from the table', () => 
 })
 
 test('the page values are read through the table; a value out of range is left out', () => {
-  expect(pageSettings({ accent: 'iris', glass: 999, pets: false, motion: 'on', nope: 1 })).toEqual({ accent: 'iris', pets: false, motion: true })
+  expect(pageSettings({ accent: 'iris', glass: 999, pets: false, motion: 'on', nope: 1 })).toEqual({ accent: 'iris', pets: false, motion: 'ultra' })
+  // A page saved before motion had levels still holds a boolean.
+  expect(pageSettings({ motion: false })).toEqual({ motion: 'off' })
   expect(pageSettings(undefined)).toEqual({})
 })
 
@@ -175,7 +177,7 @@ test('a pane preset writes the page once, after its last command', async ($, on)
 
   await ui.press({ key: 'preset-eco' })
   expect(box.get('aura')).toBe(0)
-  expect(sets).toEqual([['aura', 0], ['motion', false], ['pets', false]])
+  expect(sets).toEqual([['aura', 0], ['motion', 'off'], ['pets', false]])
   await ui.unmount()
 })
 

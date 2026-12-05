@@ -84,8 +84,16 @@ test('every setting has a default that passes its own check, and every tab names
 test('sanitize reads values the lenient way Prism does', () => {
   expect(sanitize('look', 'claude')).toEqual({ valid: true, value: 'warm' })
   expect(sanitize('look', ' Obsidian ')).toEqual({ valid: true, value: 'obsidian' })
-  expect(sanitize('motion', 'off')).toEqual({ valid: true, value: false })
-  expect(sanitize('motion', 'TRUE')).toEqual({ valid: true, value: true })
+  // The older motion switch reads as the levels at either end.
+  expect(sanitize('motion', 'off')).toEqual({ valid: true, value: 'off' })
+  expect(sanitize('motion', 'TRUE')).toEqual({ valid: true, value: 'ultra' })
+  expect(sanitize('motion', false)).toEqual({ valid: true, value: 'off' })
+  expect(sanitize('motion', ' Subtle ')).toEqual({ valid: true, value: 'subtle' })
+  // Prism's higher frame rates come as close as Desktop allows; a number reads as its text.
+  expect(sanitize('fps', 60)).toEqual({ valid: true, value: '60' })
+  expect(sanitize('fps', 'native')).toEqual({ valid: true, value: '60' })
+  expect(sanitize('fps', '45').valid).toBe(false)
+  expect(sanitize('menu', 'off')).toEqual({ valid: true, value: false })
   expect(sanitize('aura', '35')).toEqual({ valid: true, value: 35 })
   expect(sanitize('glass', '40%')).toEqual({ valid: true, value: 40 })
   expect(sanitize('pet', 'prism')).toEqual({ valid: true, value: 'duo' })
@@ -110,9 +118,11 @@ test('a preset lights when its keys match; a batch runs only what changes, in ta
 
   expect(Object.keys(SCENE_PRESETS)).toEqual(['ultra', 'focus', 'eco'])
   expect(presetActive(defaults, 'ultra')).toBe(false)
-  expect(presetActive({ ...defaults, aura: 100 }, 'ultra')).toBe(true)
+  expect(presetActive({ ...defaults, aura: 100, fps: '60' }, 'ultra')).toBe(true)
   expect(commandsFor(SCENE_PRESETS.eco, defaults)).toEqual(['aura 0', 'motion off', 'pets off'])
-  expect(commandsFor(SCENE_PRESETS.ultra, { ...defaults, aura: 100 })).toEqual([])
+  expect(commandsFor(SCENE_PRESETS.focus, defaults)).toEqual(['aura 35', 'motion subtle', 'pets off'])
+  expect(commandsFor(SCENE_PRESETS.ultra, { ...defaults, aura: 100, fps: '60' })).toEqual([])
+  expect(commandsFor(SCENE_PRESETS.ultra, defaults)).toEqual(['aura 100', 'fps 60'])
   // The pet choice is never sent without the local art: /facet pets prism would refuse.
   expect(commandsFor({ pet: 'prism', pets: false }, defaults)).toEqual(['pets off'])
 })
@@ -149,12 +159,12 @@ test('a Prism export brings the settings both have and skips the rest', () => {
   const prism = JSON.stringify({
     schema: 'obsidian-prism-config-v1',
     version: '1.0.9-beta.4',
-    settings: { palette: 'warm', accentTone: 'iris', cornerStyle: 'sharp', ambientIntensity: '35', motionLevel: 'ultra' },
+    settings: { palette: 'warm', accentTone: 'iris', cornerStyle: 'sharp', ambientIntensity: '35', motionLevel: 'ultra', mascot: 'crab' },
   })
   const result = parseImport(prism)
 
-  expect(result.patch).toEqual({ look: 'warm', accent: 'iris', corner: 'sharp', aura: 35 })
-  expect(result.skipped).toEqual([{ field: 'motionLevel', reason: '未知字段' }])
+  expect(result.patch).toEqual({ look: 'warm', accent: 'iris', corner: 'sharp', aura: 35, motion: 'ultra' })
+  expect(result.skipped).toEqual([{ field: 'mascot', reason: '未知字段' }])
 })
 
 test('the import skips what it cannot use, silently for secrets, and refuses what it cannot read', () => {
@@ -179,7 +189,7 @@ test('selects keep an off-grid value', () => {
 // ── The pane ───────────────────────────────────────────────────────────────
 
 test('the pane opens on Appearance with the presets and the sub-tabs on top', async ($, on) => {
-  engine(on, { aura: 100 })
+  engine(on, { aura: 100, fps: '60' })
   const ui = await $.ui.mount(PANE)
 
   for (const id of ['ultra', 'focus', 'eco']) expect(await ui.find({ type: 'Button', key: `preset-${id}` })).toBeDefined()
@@ -210,18 +220,19 @@ test("pane buttons reach Facet's own /facet handler and store the change", async
   const { box } = engine(on, { settingsTab: 'appearance' })
   const ui = await $.ui.mount(PANE)
 
-  expect((await ui.find({ key: 'toggle-motion' }))?.props.variant).toBe('primary')
-  await ui.press({ key: 'toggle-motion' })
+  expect((await ui.find({ key: 'seg-motion-ultra' }))?.props.variant).toBe('primary')
+  await ui.press({ key: 'seg-motion-off' })
   await ui.press({ key: 'seg-accent-iris' })
   await ui.press({ key: 'seg-look-warm' })
   await ui.press({ key: 'seg-aura-35' })
   await ui.press({ key: 'seg-rim-cobalt' })
   await ui.select({ key: 'select-blur', value: '16' })
   expect(Object.fromEntries(['motion', 'accent', 'look', 'aura', 'rim', 'blur'].map(k => [k, box.get(k)]))).toEqual({
-    motion: false, accent: 'iris', look: 'warm', aura: 35, rim: 'cobalt', blur: 16,
+    motion: 'off', accent: 'iris', look: 'warm', aura: 35, rim: 'cobalt', blur: 16,
   })
   // The pane redraws from what was stored.
-  expect((await ui.find({ key: 'toggle-motion' }))?.props.variant).toBe('secondary')
+  expect((await ui.find({ key: 'seg-motion-ultra' }))?.props.variant).toBe('secondary')
+  expect((await ui.find({ key: 'seg-motion-off' }))?.props.variant).toBe('primary')
   expect((await ui.find({ key: 'seg-accent-iris' }))?.props.variant).toBe('primary')
   await ui.unmount()
 })
@@ -263,7 +274,8 @@ test('a preset applies its changed keys as one batch and then lights', async ($,
   await ui.press({ key: 'preset-focus' })
   expect(box.get('aura')).toBe(35)
   expect(box.get('parts')).toMatchObject({ pets: false })
-  expect(writes.filter(k => k !== 'lookCache')).toEqual(['aura', 'parts'])
+  expect(writes.filter(k => k !== 'lookCache')).toEqual(['aura', 'motion', 'parts'])
+  expect(box.get('motion')).toBe('subtle')
   expect((await ui.find({ key: 'preset-focus' }))?.props.variant).toBe('primary')
   await ui.unmount()
 })

@@ -5,6 +5,8 @@
 // the stored values' fallbacks, the export and the import, as PRISM_SETTINGS_SCHEMA does in Prism.
 // Modified 2026-12-05: the plugin's userConfig fields (Desktop Settings → Plugins → Facet → Settings)
 // drawn from the same table, and the page's values read back through it.
+// Modified 2026-12-06: Prism's four motion levels, a frame-rate cap (the shader's 30 or 60) and
+// the right-click menu switch; Prism's motionLevel, targetFps and contextMenu read on import.
 
 import { RIM_TONES } from './backdrop.js'
 import { ACCENT_TONES, CORNER_PRESETS, DEFAULT_ACCENT, DEFAULT_CORNER, DEFAULT_LOOK, LOOKS } from './palettes.js'
@@ -18,6 +20,12 @@ export const PART_KEYS = ['hud', 'pets', 'spinner', 'fold', 'toolrows']
 const PET_MODES = LOCAL_PRISM_PETS ? ['prism', 'clawd', 'duo'] : ['duo']
 const PET_LABELS = { prism: 'Prism（Clawd + 猫）', clawd: 'Clawd', duo: 'Shard + Mochi' }
 const RIM_LABELS = { default: '默认', warm: '暖光', cobalt: '钴蓝', iris: '鸢尾紫', amber: '琥珀', mono: '素灰' }
+/** Prism's motionLevel. Off: no backdrop. Subtle: the glow, standing still. Standard: the glow
+ * moves, without pointer ripples or the reply's surge and echo. Ultra: everything. */
+export const MOTION_LEVELS = ['off', 'subtle', 'standard', 'ultra']
+const MOTION_LABELS = { off: '关闭', subtle: '克制', standard: '标准', ultra: '完整' }
+/** The shader's frame rates: Desktop takes 30 or 60 alone (Prism's 60 to native). */
+export const FRAME_RATES = ['30', '60']
 
 const onOff = v => (v ? 'on' : 'off')
 const opts = (values, label = String) => values.map(value => [value, label(value)])
@@ -58,9 +66,21 @@ export const SETTINGS_SCHEMA = Object.freeze({
     command: v => `aura ${v}`,
   },
   motion: {
-    kind: 'bool', default: true,
-    control: 'switch', title: '背景动效', desc: '地平线光晕缓慢流动；系统开了「减少动态效果」时自动停。',
-    command: v => `motion ${onOff(v)}`,
+    kind: 'enum', allowed: MOTION_LEVELS, default: 'ultra',
+    // The older switch: on was everything, off nothing.
+    aliases: { on: 'ultra', true: 'ultra', off: 'off', false: 'off' },
+    control: 'segment', title: '动效档位',
+    desc: '关闭没有背景光晕；克制只留静止的光晕；标准让光晕流动，不带回复开始时的光涌和长任务结束的回波；完整全开。系统开了「减少动态效果」时会停下来。',
+    options: MOTION_LEVELS.map(value => [value, MOTION_LABELS[value]]),
+    command: v => `motion ${v}`,
+  },
+  fps: {
+    kind: 'enum', allowed: FRAME_RATES, default: '30',
+    // Prism's higher rates are as close as Desktop allows.
+    aliases: { 120: '60', 180: '60', native: '60' },
+    control: 'segment', title: '帧率上限', desc: '流动光晕每秒最多画几帧，60 更顺滑也更耗电；动效在标准或完整时才有用。',
+    options: FRAME_RATES.map(value => [value, `${value} 帧`]),
+    command: v => `fps ${v}`,
   },
   glass: {
     kind: 'int', min: 10, max: 90, default: 40,
@@ -107,6 +127,11 @@ export const SETTINGS_SCHEMA = Object.freeze({
     control: 'switch', title: '工具行增强', desc: '工具行的状态圆点和徽标。',
     command: v => `toolrows ${onOff(v)}`,
   },
+  menu: {
+    kind: 'bool', default: true,
+    control: 'switch', title: '右键菜单', desc: '右键菜单里的「/btw 追问选中内容」和打开 Facet 用量、设置的入口。',
+    command: v => `menu ${onOff(v)}`,
+  },
   hud: {
     kind: 'bool', default: true,
     control: 'switch', title: '底部统计栏', desc: '速度、token、缓存命中率，和输入框的棱镜光边。',
@@ -128,20 +153,22 @@ export const SETTINGS_KEYS = Object.keys(SETTINGS_SCHEMA)
 
 /** Prism's three scene presets, mapped onto Facet's settings: each a patch of a few keys. */
 export const SCENE_PRESETS = Object.freeze({
-  ultra: Object.freeze({ motion: true, aura: 100, pets: true }),
-  focus: Object.freeze({ motion: true, aura: 35, pets: false }),
-  eco: Object.freeze({ motion: false, aura: 0, pets: false }),
+  ultra: Object.freeze({ motion: 'ultra', fps: '60', aura: 100, pets: true }),
+  focus: Object.freeze({ motion: 'subtle', aura: 35, pets: false }),
+  eco: Object.freeze({ motion: 'off', fps: '30', aura: 0, pets: false }),
 })
 export const PRESET_LABELS = Object.freeze({ ultra: '全光学', focus: '深度专注', eco: '静默节能' })
 
 /** The pane's sub-tabs, as Prism's; `about` holds no settings. */
 export const SETTINGS_TABS = Object.freeze([
-  { id: 'appearance', title: '外观', keys: ['look', 'accent', 'corner', 'aura', 'motion', 'glass', 'blur', 'rim'] },
-  { id: 'interaction', title: '工作区', keys: ['pets', 'pet', 'spinner', 'fold', 'toolrows'] },
+  { id: 'appearance', title: '外观', keys: ['look', 'accent', 'corner', 'aura', 'motion', 'fps', 'glass', 'blur', 'rim'] },
+  { id: 'interaction', title: '工作区', keys: ['pets', 'pet', 'spinner', 'fold', 'toolrows', 'menu'] },
   { id: 'modules', title: '模块', keys: ['hud', 'sound', 'soundTool'] },
   { id: 'about', title: '关于', keys: [] },
 ])
 export const DEFAULT_TAB = 'appearance'
+/** The store key of the menu switch: false keeps Facet's entries out of the right-click menu. */
+export const STORE_MENU = 'menu'
 /** The store key that keeps the open sub-tab across sessions (Prism: `ag-prism:settings-subtab`). */
 export const STORE_TAB = 'settingsTab'
 
@@ -180,7 +207,8 @@ export function sanitize(key, raw) {
     if (Number.isInteger(n) && n >= spec.min && n <= spec.max) return { valid: true, value: n }
     return { valid: false, reason: `须是 ${spec.min} 到 ${spec.max} 的整数` }
   }
-  let value = typeof raw === 'string' ? raw.trim().toLowerCase() : raw
+  // A number or a boolean is read as its text, so `60` and an older `true` meet their names.
+  let value = typeof raw === 'string' ? raw.trim().toLowerCase() : typeof raw === 'number' || typeof raw === 'boolean' ? String(raw) : raw
 
   if (typeof value === 'string' && spec.aliases && hasOwn(spec.aliases, value)) value = spec.aliases[value]
   if (spec.allowed.includes(value)) return { valid: true, value }
@@ -243,7 +271,10 @@ export const IMPORT_MAX = 131072
 /** Fields an export carries about itself, read past without a word. */
 const META_KEYS = ['schema', 'version', 'exportedAt']
 /** Prism's own names for the settings both have, so a Prism export brings what fits. */
-const KEY_ALIASES = { palette: 'look', accentTone: 'accent', cornerStyle: 'corner', ambientIntensity: 'aura' }
+const KEY_ALIASES = {
+  palette: 'look', accentTone: 'accent', cornerStyle: 'corner', ambientIntensity: 'aura',
+  motionLevel: 'motion', targetFps: 'fps', contextMenu: 'menu',
+}
 const SKIP_KEY = /^(__proto__|constructor|prototype)$|apikey|secret|token|password/i
 
 /**
@@ -309,7 +340,7 @@ export const CONFIG_KEYS = SETTINGS_TABS.flatMap(tab => tab.keys).filter(key => 
 
 function fieldDescription(spec) {
   if (spec.kind === 'enum') {
-    const names = (spec.options ?? []).filter(([value, label]) => label !== value && /[^\x00-\x7f]/.test(label)).map(([value, label]) => `${value} ${label}`)
+    const names = (spec.options ?? []).filter(([value, label]) => label !== value && !label.startsWith(value) && /[^\x00-\x7f]/.test(label)).map(([value, label]) => `${value} ${label}`)
     return names.length > 0 ? `${spec.desc} ${names.join(' · ')}` : spec.desc
   }
   if (spec.kind === 'int') return `${spec.desc}（${spec.min} 到 ${spec.max} 的整数，默认 ${spec.default}）`
