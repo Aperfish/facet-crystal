@@ -19,6 +19,7 @@
 // rows drawn from one schema, the three scene presets, sub-tabs kept across sessions, changes
 // applied as one batch, and a lenient import that also reads the older format and Prism's own.
 // Modified 2026-12-05: buttons call /facet's handler directly; $.command.run skipped it.
+// Modified 2026-12-05: a batch writes the plugin's settings page once, after its last command.
 
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderElement, RenderInput } from 'claude-code'
@@ -30,7 +31,7 @@ import { SETTINGS_PANE, SETTINGS_TITLE, USAGE_PANE, USAGE_TITLE } from './panes-
 // /facet's own handler, called directly: the engine skips a plugin's own hooks on that plugin's
 // own $.command.run, so a button sent through it reached no Facet handler. (A cycle, safe: it
 // is only called from a press, long after both modules have loaded.)
-import { facetCommand } from './register'
+import { runFacetCommand, writeSettingsPage } from './register'
 import {
   commandsFor,
   exportConfig,
@@ -379,8 +380,10 @@ async function applyPatch($: EngineInterface, patch: Partial<Settings>, current:
   const commands = commandsFor(patch, current)
 
   for (const args of commands) {
-    await facetCommand($, args)
+    await runFacetCommand($, args)
   }
+  // The plugin's settings page follows once for the whole batch.
+  if (commands.length > 0) await writeSettingsPage($).catch(() => false)
   await $.ui.invalidate('ui.render')
   return commands.length
 }

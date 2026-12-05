@@ -3,6 +3,8 @@
 // Copyright (C) 2026 RMvdesi (settings schema, scene presets, sub-tabs and lenient import, after settings-panel.js)
 // Modified 2026-12-05: new file; one table drives the settings pane's rows, its scene presets,
 // the stored values' fallbacks, the export and the import, as PRISM_SETTINGS_SCHEMA does in Prism.
+// Modified 2026-12-05: the plugin's userConfig fields (Desktop Settings → Plugins → Facet → Settings)
+// drawn from the same table, and the page's values read back through it.
 
 import { RIM_TONES } from './backdrop.js'
 import { ACCENT_TONES, CORNER_PRESETS, DEFAULT_ACCENT, DEFAULT_CORNER, DEFAULT_LOOK, LOOKS } from './palettes.js'
@@ -295,4 +297,65 @@ export function importSummary(result, changed) {
   const no = result.skipped.length > 0 ? `；已跳过：${result.skipped.map(s => `${s.field}（${s.reason}）`).join('、')}` : ''
 
   return done + no
+}
+
+// ── The plugin's own settings page (userConfig) ────────────────────────────
+
+/**
+ * The settings the plugin's settings page shows, in the pane's tab order. Desktop draws the
+ * manifest's `userConfig` as Settings → Plugins → Facet → Settings, and `/config` as rows.
+ */
+export const CONFIG_KEYS = SETTINGS_TABS.flatMap(tab => tab.keys).filter(key => !SETTINGS_SCHEMA[key].hidden)
+
+function fieldDescription(spec) {
+  if (spec.kind === 'enum') {
+    const names = (spec.options ?? []).filter(([value, label]) => label !== value && /[^\x00-\x7f]/.test(label)).map(([value, label]) => `${value} ${label}`)
+    return names.length > 0 ? `${spec.desc} ${names.join(' · ')}` : spec.desc
+  }
+  if (spec.kind === 'int') return `${spec.desc}（${spec.min} 到 ${spec.max} 的整数，默认 ${spec.default}）`
+  return spec.desc
+}
+
+/** The manifest's `userConfig`, drawn from the table: plugin.json must hold exactly this. */
+export function userConfigFields() {
+  const out = {}
+
+  for (const tab of SETTINGS_TABS) {
+    for (const key of tab.keys) {
+      const spec = SETTINGS_SCHEMA[key]
+
+      if (spec.hidden) continue
+      const field = {
+        type: spec.kind === 'enum' ? 'string' : spec.kind === 'int' ? 'number' : 'boolean',
+        title: `${tab.title} · ${spec.title}`,
+        description: fieldDescription(spec),
+        default: spec.default,
+      }
+
+      if (spec.kind === 'enum') field.options = [...spec.allowed]
+      out[key] = field
+    }
+  }
+  return out
+}
+
+/**
+ * The settings page's values, keyed by field, each checked against the table; a value that
+ * fails its check (a hand-edited settings.json, say) is left out.
+ */
+export function pageSettings(values) {
+  const out = {}
+
+  for (const key of CONFIG_KEYS) {
+    if (values === undefined || values === null || !hasOwn(values, key)) continue
+    const checked = sanitize(key, values[key])
+
+    if (checked.valid) out[key] = checked.value
+  }
+  return out
+}
+
+/** The keys whose values differ between two sets of settings, among those given in `next`. */
+export function changedKeys(next, current) {
+  return Object.keys(next).filter(key => next[key] !== current[key])
 }

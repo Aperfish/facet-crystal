@@ -49,6 +49,9 @@
 // gives way while the shader draws the composer light.
 // Modified 2026-12-05: /facet's handler named and handed to the settings pane, whose buttons
 // never reached it through $.command.run (the engine skips a plugin's own hooks there).
+// Modified 2026-12-05: the plugin's own settings page (its userConfig, Desktop Settings → Plugins →
+// Facet → Settings) kept in step with the store: read in at session.start, written back after
+// every /facet change, and filled from the store once, the first time this build runs.
 //
 // This program is free software: you can redistribute it and/or modify it under
 // the terms of the GNU General Public License as published by the Free Software
@@ -76,6 +79,8 @@ import { sceneFor, sceneSvg } from './scene.js'
 import { register as registerHudRow } from './hud-row'
 import { register as registerTranscript } from './transcript'
 import { register as registerPanes } from './panes'
+import { changedKeys, CONFIG_KEYS, PART_KEYS, pageSettings, SETTINGS_KEYS, settingsFrom } from './settings-schema.js'
+import type { SettingKey, Settings, SettingValue } from './settings-schema.js'
 
 const STORE_LOOK = 'look'
 const STORE_MOTION = 'motion'
@@ -90,6 +95,8 @@ const STORE_CORNER = 'corner'
 const STORE_SOUND_TOOL = 'soundTool'
 /** The look apply() last set, with what the backdrop reads, for the next session's first moment. */
 const STORE_LOOK_CACHE = 'lookCache'
+/** Set once the settings page has been filled from the store: from then on the page leads at session.start. */
+const STORE_PAGE_SYNCED = 'settingsPageSynced'
 
 const DEFAULT_PARTS: Parts = { hud: true, pets: true, spinner: true, fold: true, toolrows: true, pet: DEFAULT_PET_MODE }
 
@@ -516,6 +523,101 @@ async function apply($: EngineInterface, restoreCache = false): Promise<string> 
   return `${LOOKS[name].label}${motion ? ` · glass ${glass}% · blur ${blur}` : ' (still)'}${sound ? ' · chimes' : ''}`
 }
 
+// ── The plugin's own settings page (userConfig) ──────────────────────────────
+// Desktop draws the manifest's userConfig as Settings → Plugins → Facet → Settings and saves
+// it for new sessions; /config lists the same fields as rows. The store stays what the rest of
+// Facet reads; the page is kept in step with it both ways.
+
+type PageRow = { key: string; value: unknown }
+
+/** Facet's rows on its settings page, by field; empty where this build lists none. */
+async function settingsPageRows($: EngineInterface): Promise<Map<SettingKey, PageRow>> {
+  const rows = await $.config.list().catch(() => [])
+  const out = new Map<SettingKey, PageRow>()
+
+  for (const row of rows) {
+    const owner = row.provider.plugin
+
+    if (owner !== 'facet' && !owner.startsWith('facet@')) continue
+    const field = row.key.slice(row.key.lastIndexOf('.') + 1) as SettingKey
+
+    if (CONFIG_KEYS.includes(field)) out.set(field, { key: row.key, value: row.value })
+  }
+  return out
+}
+
+/** Every setting as the store holds it (the switches in the stored parts). */
+async function storedSettings($: EngineInterface): Promise<Settings> {
+  const keys = SETTINGS_KEYS.filter(key => key !== 'pet' && !PART_KEYS.includes(key))
+  const values = await Promise.all(keys.map(key => $.store.get(key).catch(() => undefined)))
+  const stored: Record<string, unknown> = {}
+
+  keys.forEach((key, i) => { stored[key] = values[i] })
+  return settingsFrom(stored, await $.store.get(STORE_PARTS).catch(() => undefined))
+}
+
+/** Writes settings into the store: each in its own key, the switches merged into the stored parts. */
+async function storeSettings($: EngineInterface, patch: Partial<Settings>): Promise<void> {
+  const switches: Partial<Record<SettingKey, SettingValue>> = {}
+
+  for (const [key, value] of Object.entries(patch) as [SettingKey, SettingValue][]) {
+    if (PART_KEYS.includes(key)) switches[key] = value
+    else if (key !== 'pet') await $.store.set(key, value)
+  }
+  if (Object.keys(switches).length > 0) {
+    const storedParts = await $.store.get(STORE_PARTS)
+    const previous = isParts(storedParts) ? storedParts : {}
+
+    await $.store.set(STORE_PARTS, { ...DEFAULT_PARTS, ...previous, ...switches })
+  }
+}
+
+/**
+ * Writes the store's settings to the settings page where a row differs. Resolves whether every
+ * row now matches (a refused or failed write leaves it false, and says why in the log).
+ */
+export async function writeSettingsPage($: EngineInterface): Promise<boolean> {
+  const rows = await settingsPageRows($)
+  const settings = await storedSettings($)
+  let allWritten = true
+
+  for (const [field, row] of rows) {
+    if (row.value === settings[field]) continue
+    const result = await $.config.set({ key: row.key, value: settings[field] }).catch((error: unknown) => ({ deny: String(error) }))
+
+    if (result.deny !== undefined) {
+      allWritten = false
+      $.ui.log(`Facet: settings page kept its ${field}: ${result.deny}`)
+    }
+  }
+  return allWritten
+}
+
+/**
+ * At session.start: the first time, the page is filled from the store (and marked done only if
+ * every row took its value, so a failed write never lets the page's defaults win later). After
+ * that the page leads: what was saved there is copied into the store. Resolves whether the
+ * store changed, so the caller applies the look again.
+ */
+async function syncSettingsPage($: EngineInterface): Promise<boolean> {
+  const rows = await settingsPageRows($)
+
+  if (rows.size === 0) return false
+  if ((await $.store.get(STORE_PAGE_SYNCED).catch(() => undefined)) !== true) {
+    if (await writeSettingsPage($)) await $.store.set(STORE_PAGE_SYNCED, true)
+    return false
+  }
+  const values: Record<string, unknown> = {}
+
+  for (const [field, row] of rows) values[field] = row.value
+  const page = pageSettings(values)
+  const changed = changedKeys(page, await storedSettings($))
+
+  if (changed.length === 0) return false
+  await storeSettings($, Object.fromEntries(changed.map(key => [key, page[key]])))
+  return true
+}
+
 async function playSlashTheater($: EngineInterface, cmd: string, now: number): Promise<boolean> {
   const spec = SLASH_THEATER[cmd]
   if (spec === undefined) return false
@@ -527,8 +629,19 @@ async function playSlashTheater($: EngineInterface, cmd: string, now: number): P
   return true
 }
 
-/** /facet's handler: the command's hook runs it, and the settings pane imports it (see panes.tsx). */
+/** /facet, then the settings page brought in step with what it changed: what the command's hook runs. */
 export async function facetCommand($: EngineInterface, args: string): Promise<{ text: string }> {
+  const result = await runFacetCommand($, args)
+
+  await writeSettingsPage($).catch(() => false)
+  return result
+}
+
+/**
+ * /facet's own work, the store and the look alone. The settings pane runs it for each command
+ * of a batch (see panes.tsx), then writes the settings page once.
+ */
+export async function runFacetCommand($: EngineInterface, args: string): Promise<{ text: string }> {
   const [first = '', second = '', third = ''] = args.trim().toLowerCase().split(/\s+/)
 
   if (first === '' || first === 'help') {
@@ -696,6 +809,8 @@ export const register: Register = (on, options) => {
       name: 'facet',
       description: `Facet theme (Obsidian Prism port): obsidian | warm | obsidian-dark | daylight-crystal | warm-charcoal | warm-alabaster | motion|hud|pets|spinner|fold|toolrows|sound on|off | pets ${LOCAL_PRISM_PETS ? 'prism|clawd|duo' : 'duo'} | glass <10-90> | blur <0-64> | rim <tone> | aura <0-100> | accent <tone> | corner sharp|balanced|soft | sound tool on|off | about`,
     })
+    // The plugin's settings page: filled from the store the first time, read in after that.
+    if (await syncSettingsPage($).catch(() => false)) await apply($)
     await refreshUsage($, true).catch(() => undefined)
 
     return next(e)

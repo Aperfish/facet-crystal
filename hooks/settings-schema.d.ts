@@ -55,3 +55,16 @@ export declare function commandsFor(patch: Partial<Settings>, current: Settings)
 export declare function exportConfig(settings: Settings, now: number): string
 export declare function parseImport(text: string): ImportResult
 export declare function importSummary(result: ImportResult, changed: number): string
+
+export type UserConfigField = {
+  type: 'string' | 'number' | 'boolean'
+  title: string
+  description: string
+  default: SettingValue
+  options?: string[]
+}
+
+export declare const CONFIG_KEYS: readonly SettingKey[]
+export declare function userConfigFields(): Record<string, UserConfigField>
+export declare function pageSettings(values: Readonly<Record<string, unknown>> | undefined): Partial<Settings>
+export declare function changedKeys(next: Partial<Settings>, current: Settings): SettingKey[]
