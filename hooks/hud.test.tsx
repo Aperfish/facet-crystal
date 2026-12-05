@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Facet — a Claude Code desktop port of Obsidian Prism (https://github.com/RMvdesi/obsidian-prism)
 // Copyright (C) 2026 RMvdesi (Prism's companion stage)
-// Modified 2026-12-05: test the active companion library and the Client path used on Desktop.
 // Modified 2026-12-05: mount companions in floating BesidePrompt Client (Clawd left, Cat right)
 // and verify AbovePrompt renders no frosted backing card while motion is on.
 // Modified 2026-12-05: check drag position, dangle and flat in the Client's drawing.
@@ -11,10 +10,10 @@
 // @ts-nocheck: the test stubs answer only the fields the mod reads.
 import { expect, test } from 'claude-code/testing'
 
-import { prismDozeMs } from './register'
-import { DEFAULT_PET_MODE } from './pet-mode.js'
-import { libraryFor } from './pet-touch'
+import { CLAWD } from './clawd-sprites.js'
+import { catSvg, clawdSvg, prismDozeMs } from './pets.js'
 import { FRAME_MS, homeStage, PetStage, stageSize } from './pets-stage'
+import { PIXEL_CLIPS } from './prism-pixels.js'
 import { companionsSvg } from './companions.js'
 import { formatTokens, pillSegments, rimSvg } from './hud.js'
 import { SETTINGS_PANE, SETTINGS_TITLE, USAGE_PANE, USAGE_TITLE } from './panes-ids.js'
@@ -74,7 +73,7 @@ test('AbovePrompt leaves no frosted pet card, and BesidePrompt floats Clawd left
   expect(floatBox?.props?.anchor).toBe('above')
   expect(floatBox?.props?.bottom).toBe(0)
   const p = await stageProps(ui)
-  expect(p?.petMode).toBe(DEFAULT_PET_MODE)
+  expect(p?.petMode).toBe('prism')
   expect(p?.clawdBase).toBe('rest')
   expect(p?.catBase).toBe('rest')
   expect((await ui.findAll({ type: 'Box', in: STAGE })).some(b => typeof b.props?.backgroundColor === 'string')).toBe(true)
@@ -249,9 +248,18 @@ function expectedShape(rects) {
   return rects.map(([x, y, width, height]) => [x - rects[0][0], y - rects[0][1], width, height])
 }
 
-test('the Client follows the pointer, animates both dangle rigs, then saves each flat landing', async $ => {
-  const { clips } = libraryFor(DEFAULT_PET_MODE)
+test('the Client follows the pointer, animates both dangle rigs, then saves each flat landing', async ($, on) => {
+  // Reset between companions and leave room on the floor, clear of the stacking target.
+  const startFrame = { ...home, cat: { ...home.cat, x: 16 }, clawd: { ...home.clawd, x: 34 } }
+  let saved = { value: startFrame, version: 1 }
+  on('state.get', (_, event, next) => event.key === 'prismStage' ? { value: saved } : next(event))
+  on('state.set', (_, event, next) => {
+    if (event.key !== 'prismStage') return next(event)
+    saved = { value: event.value, version: saved.version + 1 }
+    return { value: { isSet: true, version: saved.version } }
+  })
   for (const id of ['clawd', 'cat']) {
+    saved = { value: startFrame, version: saved.version + 1 }
     const ui = await $.ui.mount(BESIDE)
     const initial = await stageProps(ui)
     const start = initial.initial?.[id] ?? home[id]
@@ -261,31 +269,29 @@ test('the Client follows the pointer, animates both dangle rigs, then saves each
     await ui.pointer({ ...point, type: 'down' })
     await ui.pointer({ ...lifted, type: 'move' })
     await ui.advance(FRAME_MS)
-    const dangle = clips[id].dangle.frames[0].rects
+    const dangle = PIXEL_CLIPS[id].dangle.frames[0].rects
     const [x, y] = dangle[0]
     const tile = await ui.find({ type: 'Box', key: firstKey, in: STAGE })
     expect(Math.abs(tile.props.left - (start.x - 4 + (x - 8) * (3 / 8)))).toBeLessThan(0.001)
     expect(Math.abs(tile.props.top - (home.rows - 1 + (y - 10) * (3 / 20)))).toBeLessThan(0.001)
     expect(await spriteShape(ui, id)).toEqual(expectedShape(dangle))
 
-    const nextFrame = clips[id].dangle.frames[1]
-    const firstFrameMs = clips[id].dangle.frames[0].ms
-    await ui.advance(firstFrameMs + FRAME_MS)
-    expect(await spriteShape(ui, id)).toEqual(expectedShape(nextFrame.rects))
+    await ui.advance(200 - FRAME_MS)
+    expect(await spriteShape(ui, id)).toEqual(expectedShape(PIXEL_CLIPS[id].dangle.frames[2].rects))
     expect((await stageProps(ui)).initial).toEqual(initial.initial)
 
     await ui.pointer({ ...lifted, type: 'up' })
-    let landed = initial.initial?.[id]
-    for (let tick = 0; tick < 150 && landed?.x === initial.initial?.[id]?.x; tick++) {
+    let landed = saved.value[id]
+    for (let tick = 0; tick < 150 && (landed?.x === start.x || landed?.lift !== 0 || landed?.moving); tick++) {
       await ui.advance(FRAME_MS)
-      landed = (await stageProps(ui)).initial?.[id]
+      landed = saved.value[id]
     }
     expect(landed?.x).not.toBe(start.x)
     expect(landed).toMatchObject({ lift: 0, moving: false })
-    expect(await spriteShape(ui, id)).toEqual(expectedShape(clips[id].flat.frames[0].rects))
+    expect(await spriteShape(ui, id)).toEqual(expectedShape(PIXEL_CLIPS[id].flat.frames[0].rects))
 
     await ui.advance(300)
-    expect(await spriteShape(ui, id)).not.toEqual(expectedShape(clips[id].flat.frames[0].rects))
+    expect(await spriteShape(ui, id)).not.toEqual(expectedShape(PIXEL_CLIPS[id].flat.frames[0].rects))
     await ui.unmount()
   }
 })
@@ -295,7 +301,12 @@ test('the cat and Clawd use the original daylight and overnight doze thresholds'
   expect(prismDozeMs(23)).toBe(30_000)
   expect(prismDozeMs(4)).toBe(30_000)
   expect(prismDozeMs(5)).toBe(45_000)
-
+  expect(clawdSvg('rest')).toContain('animation: sec2 45000ms step-end 0ms 1 forwards')
+  expect(clawdSvg('rest', null, 0, 30_000)).toContain('animation: sec2 30000ms step-end 0ms 1 forwards')
+  expect(catSvg('rest')).toContain('20.0000% { opacity: 1; } 40.0000% { opacity: 0; }')
+  expect(catSvg('asleep', 'poke')).toContain('18900ms step-end 1100ms 1 forwards')
+  expect(clawdSvg('rest', 'happy')).toContain('step-end 1600ms 1 forwards')
+  expect(clawdSvg('rest', 'hop')).toContain('animation: hop-height 700ms')
 })
 
 test('/facet pets duo brings back Shard and Mochi, and /facet usage|settings open panes', async ($, on) => {
@@ -368,7 +379,11 @@ test('pill text follows Prism', () => {
 
 test('band art stays pure vector', () => {
   for (const palette of ['obsidian', 'warm'] as const) {
-    for (const svg of [rimSvg(palette, true), companionsSvg({ palette, mode: 'working' })]) {
+    const gestures = ['poke', 'hop', 'tickle', 'feedDonut', 'feedCoffee', 'land', 'stack', 'lookNod', 'chatGreet', 'readAlong', 'catRub']
+    const clawd = ['rest', 'thinking', 'typing', 'compacting'].flatMap(base =>
+      [null, 'happy', 'error', ...gestures].map(lead => clawdSvg(base, lead)))
+    const cat = ['rest', 'asleep'].flatMap(base => [null, 'wake', 'settle', ...gestures].map(lead => catSvg(base, lead)))
+    for (const svg of [rimSvg(palette, true), companionsSvg({ palette, mode: 'working' }), ...Object.values(CLAWD), ...clawd, ...cat]) {
       expect(svg).not.toContain('<image')
       expect(svg).not.toContain('href')
       expect(svg).not.toContain('script')

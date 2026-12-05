@@ -291,7 +291,8 @@ test('the running dot breathes in its own frame; a finished one is a still image
   })
   const dot = await run.find({ type: 'Svg', alt: 'running' })
   expect(dot?.props.isInteractive).toBe(true)
-  expect(dot?.props.source).toContain('facet-breath')
+  expect(dot?.props.source).toContain('facet-ring-spin')
+  expect(dot?.props.source).toContain('data-ring-state="running"')
   await run.unmount()
   const done = await $.ui.mount({
     ...ROW,

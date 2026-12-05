@@ -3,62 +3,7 @@
 // Copyright (C) 2026 RMvdesi (the PixelClip format and clip names of Prism's companion stage)
 // Modified 2026-12-05: declare Facet's own Shard and Mochi clips (tools/build_clean_pixels.py).
 
-export type PixelRect = readonly [x: number, y: number, w: number, h: number, colorIndex: number]
-export type PixelFrame = { readonly ms: number; readonly rects: readonly PixelRect[] }
-export type PixelClip = { readonly ms: number; readonly frames: readonly PixelFrame[] }
-
-export type ClawdPixelClip =
-  | 'idle'
-  | 'look'
-  | 'thinking'
-  | 'typing'
-  | 'compacting'
-  | 'happy'
-  | 'happyHeart'
-  | 'error'
-  | 'sleeping'
-  | 'poke'
-  | 'hop'
-  | 'tickle'
-  | 'dangle'
-  | 'flat'
-  | 'salute'
-  | 'wow'
-  | 'gaze'
-  | 'angry'
-  | 'worry'
-  | 'yawn'
-  | 'stretch'
-  | 'slashPlan'
-  | 'slashGoal'
-  | 'slashBoost'
-  | 'slashTeam'
-  | 'slashBrowser'
-  | 'slashCompact'
-  | 'slashSchedule'
-  | 'slashGrill'
-  | 'slashLearnBulb'
-
-export type CatPixelClip =
-  | 'idle'
-  | 'look'
-  | 'loaf'
-  | 'settle'
-  | 'wake'
-  | 'poke'
-  | 'hop'
-  | 'tickle'
-  | 'dangle'
-  | 'flat'
-  | 'happy'
-  | 'worry'
-  | 'salute'
-  | 'wow'
-  | 'tilt'
-  | 'gaze'
-  | 'slashCompact'
-  | 'slashLearnBook'
-  | 'sleeping'
+import type { CatPixelClip, ClawdPixelClip, PixelClip } from './prism-pixels.js'
 
 export const CLEAN_NAMES: { readonly clawd: 'Shard'; readonly cat: 'Mochi' }
 /** Dark-scheme colors; the clips' color indices point here. */

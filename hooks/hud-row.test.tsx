@@ -4,11 +4,13 @@
 // Modified 2026-12-04: new file, tests for the telemetry groups in the footer's mode strip.
 // Modified 2026-12-05: verify the footer's two pane actions and desktop scope.
 // Modified 2026-12-05: speed and tokens only, compact, on the footer's own row.
+// Modified 2026-12-05: the line padded to center the figures under the message box.
+// Modified 2026-12-06: middle dots lead the two groups.
 // @ts-nocheck: the test stubs answer only the fields the mod reads.
 import { expect, test } from 'claude-code/testing'
 
 import { CLOCK_SVG, DATABASE_SVG, GAUGE_SVG } from './hud-row-icons.js'
-import { GROUP_GAP, statusLine } from './hud-row'
+import { cellsOf, centeredLine, GROUP_GAP, statusLine } from './hud-row'
 
 const MODE = {
   plugin: 'facet',
@@ -33,6 +35,11 @@ function seed(on, values) {
   on('state.get', (_, e, next) => (e.key in values ? { value: { value: values[e.key], version: 1 } } : next(e)))
 }
 
+/** A pinned line without its centering: the dots and em spaces at either end. */
+function bare(line) {
+  return line.replace(/^· +| +·$/g, '')
+}
+
 /** Every line the mod pins with `$.ui.status`, in order. */
 function catchStatus(on) {
   const lines = []
@@ -50,13 +57,14 @@ test('the footer line holds speed and tokens, compact, with no context or quota'
   const lines = catchStatus(on)
   const ui = await $.ui.mount(MODE)
 
-  expect(lines.at(-1)).toBe(`∿ 6轮 636步 · 257 tok/s · 首字 1.2s${GROUP_GAP}⛁ 55.4M · 命中 93%`)
+  // Whatever padding the test surface's width calls for, the figures are these.
+  expect(bare(lines.at(-1))).toBe(`· 6轮 636步 · 257 tok/s · 首字 1.2s${GROUP_GAP}· 55.4M · 命中 93%`)
   expect(lines.at(-1)).not.toMatch(/62%|5h|周|◔|◷|│/)
   await ui.unmount()
 })
 
 test('before any figures the line keeps only what it has', () => {
-  expect(statusLine({ ...FIGURES, tps: null, ttft: null, inputTotal: 0 })).toBe(`∿ 6轮 636步${GROUP_GAP}⛁ 55.4M`)
+  expect(statusLine({ ...FIGURES, tps: null, ttft: null, inputTotal: 0 })).toBe(`· 6轮 636步${GROUP_GAP}· 55.4M`)
 })
 
 test('the mode strip is the engine’s, its labels kept', async ($, on) => {
@@ -115,4 +123,38 @@ test('the icon files stay pure vector', () => {
     expect(svg).not.toContain('href')
     expect(svg).not.toContain('script')
   }
+})
+
+const LINE = `· 7轮 21步 · 104 tok/s · 首字 2.3s${GROUP_GAP}· 6.9M · 命中 100%`
+
+test('under a wide message box the figures are centered and the tag pushed left; the line still fits', () => {
+  const padded = centeredLine(LINE, 107)
+  // A faint dot holds each end, as Desktop trims a status line's outer spaces.
+  const before = padded.match(/^·( *)/)[1].length
+  const after = padded.match(/( *)·$/)[1].length
+  expect(bare(padded)).toBe(LINE)
+  // Centered: about 19 cells of em spaces ahead of the figures, a little behind them.
+  expect(before).toBeGreaterThanOrEqual(9)
+  expect(after).toBeLessThan(before)
+  // The tag, padding and figures together leave the model and effort their room, within what
+  // drew on screen without cutting anything: an em at each end over the measure, and the em that
+  // brings the tag to the left edge.
+  expect(5.7 + 3.6 + cellsOf(padded) + 25.6).toBeLessThanOrEqual(107 + 3 * (13 / 7.18))
+  // No invisible characters, which Desktop draws as visible marks.
+  expect(padded).not.toMatch(/[​-‏⁠-⁯⠀ㅤ]/)
+})
+
+test('where the footer has no room to spare, or no width is told, the line is left as it is', () => {
+  expect(centeredLine(LINE, 60)).toBe(LINE)
+  expect(centeredLine(LINE, undefined)).toBe(LINE)
+})
+
+test('the footer pins the centered line for the width it is drawn at', async ($, on) => {
+  seed(on, { telemetry: FIGURES })
+  const lines = catchStatus(on)
+  const ui = await $.ui.mount({ ...MODE, viewport: { columns: 107, rows: 50 } })
+
+  expect(lines.at(-1)?.startsWith('· ')).toBe(true)
+  expect(lines.at(-1)?.endsWith(' ·')).toBe(true)
+  await ui.unmount()
 })

@@ -1,5 +1,7 @@
 # Facet
 
+This local development copy combines the settings work from PR #1 with the local R4 features and the original companions.
+
 Obsidian Prism's four themes and horizon glow, ported to the Claude Code desktop app as a mod.
 
 > Facet is a derivative of [Obsidian Prism](https://github.com/RMvdesi/obsidian-prism) by **RMvdesi**, licensed GPL-3.0-only.
@@ -59,13 +61,22 @@ More look settings, all kept across sessions and also in the settings pane (`/fa
 - `/facet fold on|off` and `/facet toolrows on|off`: long-output folding, and the tool rows' dot and badges.
 The choice is saved across sessions.
 
+- `/facet bubble classic|prism|aura`: faceted message bubbles, smoked glass, with a prism edge, or with an accent aura.
+- `/facet ripple off|home|on`: where a press ripples the backdrop; `home` (the default, as Prism's) ripples only on an empty conversation.
+- `/facet wallpaper <file.svg>|off` and `/facet wallpaper opacity|blur|dim|scrim <n>`: your own wallpaper under the glow. The app draws no pictures, so first turn your picture into a vector SVG: `python -I tools/vectorize_wallpaper.py "<picture>" "<out.svg>"` (Pillow needed), then `/facet wallpaper "<out.svg>"`. Opacity, dim and scrim are percents, blur is px.
+
+### With Anthropic's theme-examples plugin
+
+Facet works beside the official `theme-examples` plugin. Pick a backdrop with `/custom-theme <name>` and Facet keeps its colors, faceted bubbles, tool rows, footer and companions on top of it. After a `/facet` change, Facet asks `theme-examples` to show the same scene again for this session (its command appears in the transcript). `/custom-theme off` brings Facet's own prism backdrop back.
+The choice is saved across sessions.
+
 ## What is ported
 
 - The four palettes from Prism's `style.css`, mapped onto the desktop app's colors: surfaces, text, accent, danger, success, warning.
 - Prism's message bubble color and its 6 px / 10 px radii.
 - The horizon glow and dot field, redrawn as an SVG backdrop with slow motion. The animation stops when the system's reduced-motion setting is on.
 
-- Speed and token figures on the footer's own row, beside the model and effort: turns and steps, tok/s (over streamed time), time to first token, tokens and cache hit rate. Context and quota, with a time-to-limit guess, are in the usage pane (`/facet usage`). A prism rim line on the message box shimmers while Claude works. `/facet hud on|off`.
+- Speed and token figures on the footer's own row, beside the model and effort: turns and steps, tok/s (over streamed time), time to first token, tokens and cache hit rate, centered under the message box on a wide window. Context and quota, with a time-to-limit guess, are in the usage pane (`/facet usage`). A prism rim line on the message box shimmers while Claude works. `/facet hud on|off`.
 - Two pixel companions above the message box. Shard acts out the turn, then idles, looks around and dozes. Mochi follows its own idle and sleep cycle. Click one for a pat or a spin hop, or click four times for a tickle. Toggle the companions with `/facet pets on|off`.
 - Long code blocks in replies (48 lines or more) get a fold pill, as in Prism.
 - A turning prism crystal as the working indicator. `/facet spinner on|off`.

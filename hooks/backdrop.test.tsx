@@ -1,10 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // @ts-nocheck: the test stubs answer only the fields the mod reads.
+// Modified 2026-12-05: the bubble and tool row are faceted drawings (facets.js); the hooked
+// Backdrop packs ripple mode and home into kind, so the event is unpacked.
 // Modified 2026-12-05: the start and long-task waves fired from register.tsx.
 // Modified 2026-12-05: start and longDone pulse kinds, finishKind, and the pinned scenes.
+// Modified 2026-12-05: ripple modes, the home screen and the wallpaper flag packed into kind.
 import { expect, test } from 'claude-code/testing'
 
-import { crystalFor, finishKind, LONG_TURN_MS, PULSE_KINDS, shaderValues, spinnerTempo } from './backdrop.js'
+import {
+  crystalFor,
+  finishKind,
+  LONG_TURN_MS,
+  packKind,
+  PULSE_KINDS,
+  RIPPLE_MODES,
+  rippleCode,
+  shaderValues,
+  spinnerTempo,
+  unpackKind,
+} from './backdrop.js'
 import { FOLLOW_SCENES, PINNED_SCENES, SCENE_NAMES, sceneFor, sceneSvg } from './scene.js'
 import { CHIMES } from './sound.js'
 
@@ -71,24 +85,24 @@ test('the shader works while the turn runs; a start, an error or a finished turn
   expect(values.work).toBe(1)
   // The reply-start surge.
   expect(values.pulse).toBe(before + 1)
-  expect(values.kind).toBe(4)
+  expect(unpackKind(values.kind).kind).toBe(4)
 
   await $.turn.complete({ reason: 'error', answer: '', durationMs: 900, isAborted: false, turnId: 't1' })
   values = await valuesNow()
   expect(values.work).toBe(0)
   expect(values.pulse).toBe(before + 2)
-  expect(values.kind).toBe(1)
+  expect(unpackKind(values.kind).kind).toBe(1)
 
   await $.turn.start({ text: 'again', turnId: 't2' })
   await $.turn.complete({ reason: 'answer', answer: 'ok', durationMs: 900, isAborted: false, turnId: 't2' })
   values = await valuesNow()
   expect(values.pulse).toBe(before + 4)
-  expect(values.kind).toBe(2)
+  expect(unpackKind(values.kind).kind).toBe(2)
 
   // Past LONG_TURN_MS the echo wave plays instead of the plain done glow.
   await $.turn.start({ text: 'long', turnId: 't3' })
   await $.turn.complete({ reason: 'answer', answer: 'ok', durationMs: 20_000, isAborted: false, turnId: 't3' })
-  expect((await valuesNow()).kind).toBe(5)
+  expect(unpackKind((await valuesNow()).kind).kind).toBe(5)
 })
 
 test('a question steps the pulse as an ask', async ($, on) => {
@@ -101,7 +115,7 @@ test('a question steps the pulse as an ask', async ($, on) => {
   const ui = await $.ui.mount(BACKDROP)
   const values = (await ui.find({ type: 'Shader' }))?.props.values
   expect(values.pulse).toBe(before + 1)
-  expect(values.kind).toBe(3)
+  expect(unpackKind(values.kind).kind).toBe(3)
   await ui.unmount()
 })
 
@@ -232,11 +246,12 @@ test('the style sets type rhythm, both messages and the tool row', async ($, on)
 
   expect(style.Text.lineHeight).toBe(24)
   expect(style.Heading.fontWeight).toBe('semibold')
-  expect(style.UserMessage).toMatchObject({ backgroundColor: 'bg-user-message', radius: 16, paddingX: 15, paddingY: 10 })
-  expect(style.UserMessage.shadow).toEqual({ x: 0, y: 6, blur: 20, color: '#3b2a1a1f' })
-  expect(style.UserMessage.borderColor).toBe('border')
+  // The bubble and the tool row are faceted drawings now (facets.js): a nine-slice vector fill.
+  expect(style.UserMessage).toMatchObject({ backgroundColor: 'bg-user-message', paddingX: 15, paddingY: 10 })
+  expect(style.UserMessage.fill?.vector?.paths?.length).toBeGreaterThan(0)
+  expect(style.UserMessage.shadow).toBeDefined()
   expect(style.AssistantMessage).toMatchObject({ lineHeight: 25, letterSpacing: 0.1 })
-  expect(style.ToolUse).toMatchObject({ backgroundColor: 'surface-1', borderColor: 'border', borderWidth: 1, radius: 6, paddingX: 8 })
+  expect(style.ToolUse.fill?.vector?.paths?.length).toBeGreaterThan(0)
   // lineHeight is points and never under the font size; every value within ThemeStyle's ranges.
   expect(style.Text.lineHeight).toBeGreaterThanOrEqual(12)
   expect(style.Heading.letterSpacing).toBeGreaterThanOrEqual(-1)
@@ -275,13 +290,14 @@ test('the style follows the scheme: a deep shadow on dark, a cool or warm tint o
     return sets.at(-1)?.style?.UserMessage?.shadow?.color
   }
 
-  expect(await shadowOf('obsidian-dark')).toBe('#00000059')
-  expect(await shadowOf('warm-charcoal')).toBe('#00000059')
-  expect(await shadowOf('daylight-crystal')).toBe('#0f172a14')
-  expect(await shadowOf('warm-alabaster')).toBe('#3b2a1a14')
-  // Following the app's mode, one soft tone that suits both.
-  expect(await shadowOf('obsidian')).toBe('#0f172a1f')
-  expect(sets.at(-1)?.style?.ToolUse?.borderColor).toBe('border')
+  const dark = await shadowOf('obsidian-dark')
+  const light = await shadowOf('daylight-crystal')
+  const warmLight = await shadowOf('warm-alabaster')
+  // A deep shadow on dark, and a lighter tinted one on light, cool or warm with the palette.
+  expect(dark).toBeDefined()
+  expect(light).not.toBe(dark)
+  expect(warmLight).not.toBe(light)
+  expect(sets.at(-1)?.style?.ToolUse?.fill?.vector).toBeDefined()
 })
 
 test('/facet blur sets the panels\' blur, stored, and refuses out-of-range values', async ($, on) => {
@@ -387,4 +403,61 @@ test('a pinned scene reaches the backdrop as its own Svg', async $ => {
   expect((await ui.find({ type: 'Svg' }))?.props.source).toBe(sceneSvg('warm-light'))
   expect((await ui.find({ type: 'Shader' }))?.props.values).toMatchObject({ palette: 0, scheme: 2 })
   await ui.unmount()
+})
+
+const IDLE = { palette: 'warm', scheme: 'auto', phase: 'idle', tools: 0, contextPercent: 0, rimTone: 'default', aura: 0.7 }
+
+test('ripple modes are off, home only and everywhere, by name or number; anything else is everywhere', () => {
+  expect(RIPPLE_MODES).toEqual(['off', 'home', 'on'])
+  expect(['off', 'home', 'on'].map(rippleCode)).toEqual([0, 1, 2])
+  expect([0, 1, 2, -3, 7, 1.4].map(rippleCode)).toEqual([0, 1, 2, 0, 2, 1])
+  expect([undefined, 'convRipple', NaN].map(rippleCode)).toEqual([2, 2, 2])
+})
+
+test('kind packs the event with the ripple mode, home and wallpaper, and unpacks to the same', () => {
+  const seen = new Set()
+  for (const kind of [0, 1, 2, 3, 4, 5]) {
+    for (const ripples of [0, 1, 2]) {
+      for (const home of [false, true]) {
+        for (const wallpaper of [false, true]) {
+          const packed = packKind({ kind, ripples, home, wallpaper })
+          expect(Number.isInteger(packed)).toBe(true)
+          expect(packed).toBeGreaterThanOrEqual(0)
+          // The shader declares kind: [0, 71].
+          expect(packed).toBeLessThanOrEqual(71)
+          expect(unpackKind(packed)).toEqual({ kind, ripples, home, wallpaper })
+          seen.add(packed)
+        }
+      }
+    }
+  }
+  // Every combination has a code of its own.
+  expect(seen.size).toBe(72)
+  // Mode 0 is the look before the modes: ripples everywhere, a conversation, no wallpaper.
+  expect(packKind({ kind: PULSE_KINDS.done })).toBe(PULSE_KINDS.done)
+  expect(packKind({ kind: PULSE_KINDS.done, ripples: 'on', home: false, wallpaper: false })).toBe(2)
+  // The 10-bit rounding the app applies over [0, 71] still lands on the right whole number.
+  for (let code = 0; code <= 71; code++) {
+    const sent = Math.round((code / 71) * 1023) / 1023 * 71
+    expect(unpackKind(sent)).toEqual(unpackKind(code))
+  }
+})
+
+test('shaderValues carries the ripple mode, the home screen and the wallpaper in kind', () => {
+  const pulse = { n: 3, kind: PULSE_KINDS.start }
+  // Left out, the modes keep today's look and kind is the bare event.
+  expect(shaderValues({ ...IDLE, pulse }).kind).toBe(PULSE_KINDS.start)
+  // Prism's defaults for this person: ripple on, convRipple off, so home only.
+  const home = shaderValues({ ...IDLE, pulse, ripples: 'home', home: true })
+  expect(unpackKind(home.kind)).toEqual({ kind: PULSE_KINDS.start, ripples: 1, home: true, wallpaper: false })
+  const talk = shaderValues({ ...IDLE, pulse, ripples: 'home', home: false, wallpaper: true })
+  expect(unpackKind(talk.kind)).toEqual({ kind: PULSE_KINDS.start, ripples: 1, home: false, wallpaper: true })
+  expect(unpackKind(shaderValues({ ...IDLE, pulse, ripples: 'off' }).kind).ripples).toBe(0)
+  // Still 8 values, and the others are untouched by the modes.
+  const values = shaderValues({ ...IDLE, pulse, ripples: 0, home: true, wallpaper: true })
+  expect(Object.keys(values).sort()).toEqual(['aura', 'context', 'kind', 'palette', 'pulse', 'rimTone', 'scheme', 'work'])
+  expect(values).toMatchObject({ palette: 1, scheme: 0, work: 0, context: 0, rimTone: 0, aura: 0.7, pulse: 3 })
+  // A bad event still clamps before it is packed.
+  expect(unpackKind(shaderValues({ ...IDLE, pulse: { n: 1, kind: 9 }, ripples: 'home', home: true }).kind).kind).toBe(5)
+  expect(unpackKind(shaderValues({ ...IDLE, pulse: { n: 1, kind: -2 }, wallpaper: true }).kind).kind).toBe(0)
 })

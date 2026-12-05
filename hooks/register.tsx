@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Facet — a Claude Code desktop port of Obsidian Prism (https://github.com/RMvdesi/obsidian-prism)
 // Copyright (C) 2026 RMvdesi (original themes and design)
-// Modified 2026-12-05: default to Shard and Mochi for the shared test build and keep the optional local modes.
 // Modified 2026-12-04: new file; applies the ported palettes, horizon-glow
 // backdrop and message styling through the Claude Code mod API.
 // Modified 2026-12-04: lighter default glass and /facet glass, so the glow
@@ -36,6 +35,14 @@
 // themes, pinned fallback scenes, the reply-start and long-task waves, scheme-aware pets,
 // and the usage pane's own books kept by this module's one turn.step hook.
 // Modified 2026-12-05: Clawd works, not thinks, while a tool call streams its arguments.
+// Modified 2026-12-05: beside a backdrop mod (Anthropic's theme-examples), Facet dresses that
+// mod's backdrop with its colors, style and sound instead of replacing it, re-applies it
+// after a Facet change, and brings its own prism backdrop back when that mod clears.
+// Modified 2026-12-05: Prism's faceted Smoked Obsidian bubbles and keycap tool rows
+// (hooks/facets.js) in place of the flat ones, and /facet bubble classic|prism|aura.
+// Modified 2026-12-05: the person's own wallpaper as a vector scene under the glow
+// (/facet wallpaper, after Prism's Wallpaper Beta), and Prism's ripple modes, home only
+// by default (/facet ripple), told to the shader with an empty-conversation flag.
 // Modified 2026-12-04: the backdrop plays on the GPU (backdrop-shader.ts: Prism's horizon
 // glow and dot field from ripple-core.js, a prism light round the message box, a ripple
 // where the pointer presses) over the SVG scene; smoked-glass tints per palette;
@@ -66,22 +73,29 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionMeasureInput, ThemeColors, ThemeSetArgs, ThemeStyle } from 'claude-code'
 
-import type { Actor, CatLead, ClawdLead, Lead, Palette, Parts, Phase, Pet, StageFrame, StageLead } from '../types'
+import type { Actor, CatLead, ClawdLead, ExternalBackdrop, Lead, Palette, Parts, Phase, Pet, StageFrame, StageLead } from '../types'
 import { isStageDuet, readStageCue, readStageFrame, stageSize } from './pets-stage'
 import type { StageCue } from './pets-stage'
+import type { CatBase } from './pets.js'
 import { DEFAULT_PET_MODE, LOCAL_PRISM_PETS, resolvePetMode } from './pet-mode.js'
 import type { PetTouchProps } from './pet-touch'
 import { EMPTY_TELEMETRY, rimSvg, streamSpeed } from './hud.js'
 import { addStep, EMPTY_SPLIT } from './panes-math.js'
+import { BACKDROP_PLUGINS, dressBackdrop, replayArgs, sceneOf } from './coexist.js'
+import { BUBBLE_STYLES, DEFAULT_BUBBLE, facetStyle } from './facets.js'
+import type { BubbleStyle } from './facets.js'
 import { SETTINGS_PANE, SETTINGS_TITLE, USAGE_PANE, USAGE_TITLE } from './panes-ids.js'
-import { crystalFor, finishKind, PULSE_KINDS, RIM_TONES, shaderValues } from './backdrop.js'
-import type { Pulse, RimTone } from './backdrop.js'
+import { crystalFor, finishKind, PULSE_KINDS, RIM_TONES, RIPPLE_MODES, shaderValues } from './backdrop.js'
+import { isBackgroundWaitTool } from './status-ring.js'
+import type { Pulse, RimTone, RippleMode } from './backdrop.js'
 import { CHIMES, CHIMES_WITH_TOOL } from './sound.js'
 
 import { makeColors } from './make-colors.js'
 import { ACCENT_TONES, CODE_THEMES, CORNER_PRESETS, DEFAULT_ACCENT, DEFAULT_CORNER, DEFAULT_LOOK, LOOKS, MODES } from './palettes.js'
 import type { AccentTone, CornerPreset, LookName, ModeName } from './palettes.js'
-import { sceneFor, sceneSvg } from './scene.js'
+import { isWallScene, sceneFor, sceneSvg, wallSceneFor } from './scene.js'
+import { parseWallpaper, settingFromCommand, WALL_RANGES, WALL_SOURCE_LIMIT, wallSettings } from './wallpaper.js'
+import type { WallSettings } from './wallpaper.js'
 import { register as registerHudRow } from './hud-row'
 import { register as registerTranscript } from './transcript'
 import { register as registerPanes } from './panes'
@@ -99,6 +113,11 @@ const STORE_PARTS = 'parts'
 const STORE_ACCENT = 'accent'
 const STORE_CORNER = 'corner'
 const STORE_SOUND_TOOL = 'soundTool'
+const STORE_BUBBLE = 'bubble'
+const STORE_RIPPLE = 'ripple'
+/** The person's wallpaper as vector SVG text, and its settings. */
+const STORE_WALL_SVG = 'wallSvg'
+const STORE_WALL = 'wall'
 const STORE_FPS = 'fps'
 /** The look apply() last set, with what the backdrop reads, for the next session's first moment. */
 const STORE_LOOK_CACHE = 'lookCache'
@@ -148,6 +167,7 @@ const palette = atom({ plugin: 'facet', key: 'palette' } as const, 'obsidian' as
 const parts = atom({ plugin: 'facet', key: 'parts' } as const, DEFAULT_PARTS)
 const activeTools = atom({ plugin: 'facet', key: 'activeTools' } as const, 0)
 const prismWriting = atom({ plugin: 'facet', key: 'prismWriting' } as const, false)
+const waitingBg = atom({ plugin: 'facet', key: 'waitingBg' } as const, false)
 const NO_ACTOR = { kind: null, at: 0, beat: 0, n: 0 }
 const NO_LEAD: Lead = { clawd: NO_ACTOR, cat: NO_ACTOR }
 /** Shaped: a value an older build stored (one lead for both) reads as NO_LEAD. */
@@ -156,6 +176,10 @@ const lead = atom({ plugin: 'facet', key: 'lead' } as const, NO_LEAD, { shape: '
 const prismStage = atom({ plugin: 'facet', key: 'prismStage' } as const, null as StageFrame | null)
 /** The usage pane's books, main conversation and subagents apart (panes.tsx draws them). */
 const usageBooks = atom({ plugin: 'facet', key: 'usage' } as const, EMPTY_SPLIT)
+/** Another mod's backdrop standing in this session, which Facet dresses; null while Facet's own stands. */
+/** True until the conversation's first turn: Prism ripples on the home screen alone by default. */
+const homeScreen = atom({ plugin: 'facet', key: 'homeScreen' } as const, true)
+const externalBackdrop = atom({ plugin: 'facet', key: 'externalBackdrop' } as const, null as ExternalBackdrop | null)
 
 function clockNow($: EngineInterface): Promise<number> {
   return $.clock.now().catch(() => Date.now())
@@ -225,6 +249,10 @@ function isAccent(value: unknown): value is AccentTone {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(ACCENT_TONES, value)
 }
 
+function isBubble(value: unknown): value is BubbleStyle {
+  return typeof value === 'string' && (BUBBLE_STYLES as readonly string[]).includes(value)
+}
+
 function isCorner(value: unknown): value is CornerPreset {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(CORNER_PRESETS, value)
 }
@@ -260,51 +288,6 @@ function lookColors(name: LookName, accent: AccentTone = DEFAULT_ACCENT): { colo
   return { colors: { ...theme, inputs }, problems }
 }
 
-/**
- * The bubble's drop shadow per scheme: a deep smoke on dark, a faint cool-navy (obsidian)
- * or warm-brown (warm) on light. A look that follows the app's mode gets one style for both
- * (the types give a mod no word of the mode), so it takes the light tone a touch stronger,
- * which reads as a soft shadow on light and all but vanishes on dark.
- */
-const SHADOWS: Record<Palette, Record<'dark' | 'light' | 'auto', `#${string}`>> = {
-  obsidian: { dark: '#00000059', light: '#0f172a14', auto: '#0f172a1f' },
-  warm: { dark: '#00000059', light: '#3b2a1a14', auto: '#3b2a1a1f' },
-}
-
-/**
- * After Prism's style.css: the reply's 1.7 line height and .005em tracking (CJK rule), the
- * user bubble (radius 16, padding 10px 15px, a soft 0 6px 20px drop shadow), and the step
- * rows' small radius (--ag-cs-r-md 6px), 1.5px 6px padding and muted text on a quiet card.
- * Borders take the design system's `border` token, which follows the mode.
- */
-function styleFor(scheme: 'dark' | 'light' | 'auto', tone: Palette, corner: CornerPreset = DEFAULT_CORNER): ThemeStyle {
-  const radii = CORNER_PRESETS[corner]
-
-  return {
-    Text: { lineHeight: 24 },
-    Heading: { fontWeight: 'semibold', letterSpacing: -0.2 },
-    UserMessage: {
-      backgroundColor: 'bg-user-message',
-      radius: radii.bubble,
-      paddingX: 15,
-      paddingY: 10,
-      borderColor: 'border',
-      borderWidth: 1,
-      shadow: { x: 0, y: 6, blur: 20, color: SHADOWS[tone][scheme] },
-    },
-    AssistantMessage: { lineHeight: 25, letterSpacing: 0.1 },
-    ToolUse: {
-      color: 'text-secondary',
-      backgroundColor: 'surface-1',
-      borderColor: 'border',
-      borderWidth: 1,
-      radius: radii.toolRow,
-      paddingX: 8,
-      paddingY: 3,
-    },
-  }
-}
-
 type LookOptions = {
   motion: boolean
   glass: number
@@ -313,6 +296,9 @@ type LookOptions = {
   soundTool?: boolean
   accent?: AccentTone
   corner?: CornerPreset
+  bubble?: BubbleStyle
+  /** A stored wallpaper replaces the prism scene. */
+  wall?: boolean
 }
 
 function buildLook(name: LookName, options: LookOptions): { look: ThemeSetArgs; problems: string[] } {
@@ -325,10 +311,16 @@ function buildLook(name: LookName, options: LookOptions): { look: ThemeSetArgs; 
   const tint = mode === undefined ? {} : { tint: MODES[mode].glassTint }
   const look: ThemeSetArgs = {
     colors,
-    style: styleFor(pinned ?? 'auto', entry.scene, options.corner),
+    style: facetStyle({
+      scheme: pinned ?? 'auto',
+      palette: entry.scene,
+      corner: options.corner,
+      bubble: options.bubble,
+      accent: options.accent,
+    }),
     ...(pinned ? { overrideColorScheme: pinned } : {}),
     ...(options.motion
-      ? { backdrop: { scene: sceneFor(entry.scene, pinned ?? 'auto'), glass: { blur: options.blur, opacity: options.glass / 100, ...tint } } }
+      ? { backdrop: { scene: options.wall ? wallSceneFor(pinned ?? 'auto') : sceneFor(entry.scene, pinned ?? 'auto'), glass: { blur: options.blur, opacity: options.glass / 100, ...tint } } }
       : {}),
     ...(options.sound ? { sound: options.soundTool ? CHIMES_WITH_TOOL : CHIMES } : {}),
   }
@@ -428,12 +420,73 @@ function shaderDraws(motion: MotionLevel): boolean {
  * The glow's settings as apply() last set them, for the Backdrop and the band. Module state:
  * a reload runs session.start, and apply() with it, again.
  */
-let glowSettings: { motion: MotionLevel; fps: FrameRate; rimTone: RimTone; aura: number } = {
-  motion: 'ultra', fps: '30', rimTone: 'default', aura: DEFAULT_AURA,
+let glowSettings: { motion: MotionLevel; fps: FrameRate; rimTone: RimTone; aura: number; ripples: RippleMode } = {
+  motion: 'ultra',
+  fps: '30',
+  rimTone: 'default',
+  aura: DEFAULT_AURA,
+  ripples: 'home',
+}
+
+/** The wallpaper the Backdrop draws, as apply() last read it; undefined for none. */
+let wallSvg: string | undefined
+let wallSet: WallSettings = wallSettings()
+/** The composed wallpaper scene, kept while its inputs stand: it is a long string to build. */
+let wallScene: { key: string; svg: string | undefined } | undefined
+
+function isRipple(value: unknown): value is RippleMode {
+  return typeof value === 'string' && (RIPPLE_MODES as readonly string[]).includes(value)
 }
 
 /** The mode the current look pins, for the pets' ink; undefined while the look follows the app. */
 let pinnedScheme: 'dark' | 'light' | undefined
+
+/** The whole look apply() last built, which dresses another mod's backdrop. */
+let lastLook: ThemeSetArgs | undefined
+
+/** The look the stored settings make now, without setting it. */
+async function lookNow($: EngineInterface): Promise<ThemeSetArgs> {
+  const [stored, storedMotion, storedGlass, storedBlur, storedSound, storedAccent, storedCorner, storedTool, storedBubble] = await Promise.all([
+    $.store.get(STORE_LOOK), $.store.get(STORE_MOTION), $.store.get(STORE_GLASS), $.store.get(STORE_BLUR),
+    $.store.get(STORE_SOUND), $.store.get(STORE_ACCENT), $.store.get(STORE_CORNER), $.store.get(STORE_SOUND_TOOL),
+    $.store.get(STORE_BUBBLE),
+  ])
+  const storedWall = await $.store.get(STORE_WALL_SVG)
+
+  return buildLook(isLook(stored) ? stored : DEFAULT_LOOK, {
+    motion: motionOf(storedMotion) !== 'off',
+    glass: glassOf(storedGlass),
+    blur: blurOf(storedBlur),
+    sound: storedSound === true,
+    soundTool: storedTool === true,
+    accent: isAccent(storedAccent) ? storedAccent : DEFAULT_ACCENT,
+    corner: isCorner(storedCorner) ? storedCorner : DEFAULT_CORNER,
+    bubble: isBubble(storedBubble) ? storedBubble : DEFAULT_BUBBLE,
+    wall: typeof storedWall === 'string',
+  }).look
+}
+
+/**
+ * After a Facet change, has the other mod show its scene again, for this session, so the new
+ * look dresses it. A command queues and runs once the session is idle, so this asks and does
+ * not wait. Where the mod is gone, or the scene is no choice (a show), Facet's own stands.
+ */
+async function replayOutside($: EngineInterface, outside: ExternalBackdrop, own: ThemeSetArgs): Promise<boolean> {
+  const args = replayArgs(outside.scene)
+  const listed = args !== undefined && (await $.command.list().catch(() => [])).some(one => one.name === 'custom-theme')
+  const ownAgain = async () => {
+    await update($, externalBackdrop, () => null)
+    await $.theme.set(own)
+  }
+  if (listed) {
+    void $.command.run({ command: 'custom-theme', args }).catch(() => ownAgain().catch(() => undefined))
+
+    return true
+  }
+  await ownAgain()
+
+  return false
+}
 
 /** Steps once per error, finished turn or question, which the shader plays as a fading pulse. */
 let pulse: Pulse = { n: 0, kind: 0 }
@@ -454,8 +507,8 @@ function isLook(value: unknown): value is LookName {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(LOOKS, value)
 }
 
-/** Prism dozes sooner during its 23:00–05:00 quiet hours. */
-export function prismDozeMs(hour = new Date().getHours()): number {
+/** Prism dozes sooner during its 23:00–05:00 quiet hours (pets.js keeps the same rule). */
+function prismDozeMs(hour = new Date().getHours()): number {
   return hour >= 23 || hour < 5 ? 30_000 : 45_000
 }
 
@@ -479,6 +532,7 @@ async function applyCached($: EngineInterface, cached: unknown): Promise<LookCac
       fps: fpsOf(glow.fps),
       rimTone: isRimTone(glow.rimTone) ? glow.rimTone : 'default',
       aura: auraOf(glow.aura),
+      ripples: isRipple(glow.ripples) ? glow.ripples : 'home',
     }
     await update($, palette, () => cached.scene)
     await $.theme.set(cached.look)
@@ -491,12 +545,15 @@ async function applyCached($: EngineInterface, cached: unknown): Promise<LookCac
 
 async function apply($: EngineInterface, restoreCache = false): Promise<string> {
   const cacheRead = $.store.get(STORE_LOOK_CACHE).catch(() => undefined)
-  const restored = restoreCache ? await applyCached($, await cacheRead) : undefined
-  const [stored, storedMotion, storedGlass, storedBlur, storedSound, storedRim, storedAura, cached, storedAccent, storedCorner, storedTool, storedFps] =
+  // Another mod's backdrop stands: Facet dresses it and sets no theme of its own over it.
+  const outside = await read($, externalBackdrop)
+  const restored = restoreCache && outside === null ? await applyCached($, await cacheRead) : undefined
+  const [stored, storedMotion, storedGlass, storedBlur, storedSound, storedRim, storedAura, cached, storedAccent, storedCorner, storedTool, storedBubble, storedRipple, storedWall, storedWallSet, storedFps] =
     await Promise.all([
       $.store.get(STORE_LOOK), $.store.get(STORE_MOTION), $.store.get(STORE_GLASS), $.store.get(STORE_BLUR),
       $.store.get(STORE_SOUND), $.store.get(STORE_RIM), $.store.get(STORE_AURA), cacheRead,
-      $.store.get(STORE_ACCENT), $.store.get(STORE_CORNER), $.store.get(STORE_SOUND_TOOL), $.store.get(STORE_FPS),
+      $.store.get(STORE_ACCENT), $.store.get(STORE_CORNER), $.store.get(STORE_SOUND_TOOL), $.store.get(STORE_BUBBLE),
+      $.store.get(STORE_RIPPLE), $.store.get(STORE_WALL_SVG), $.store.get(STORE_WALL), $.store.get(STORE_FPS),
     ])
   const name: LookName = isLook(stored) ? stored : DEFAULT_LOOK
   const level = motionOf(storedMotion)
@@ -504,11 +561,20 @@ async function apply($: EngineInterface, restoreCache = false): Promise<string> 
   const glass = glassOf(storedGlass)
   const blur = blurOf(storedBlur)
   const sound = storedSound === true
-  glowSettings = { motion: level, fps: fpsOf(storedFps), rimTone: isRimTone(storedRim) ? storedRim : 'default', aura: auraOf(storedAura) }
+  glowSettings = {
+    motion: level,
+    fps: fpsOf(storedFps),
+    rimTone: isRimTone(storedRim) ? storedRim : 'default',
+    aura: auraOf(storedAura),
+    ripples: isRipple(storedRipple) ? storedRipple : 'home',
+  }
+  wallSvg = typeof storedWall === 'string' ? storedWall : undefined
+  wallSet = wallSettings(typeof storedWallSet === 'object' ? (storedWallSet as Partial<WallSettings>) : null)
   const accent = isAccent(storedAccent) ? storedAccent : DEFAULT_ACCENT
   const corner = isCorner(storedCorner) ? storedCorner : DEFAULT_CORNER
   const soundTool = storedTool === true
-  const { look, problems } = buildLook(name, { motion, glass, blur, sound, soundTool, accent, corner })
+  const bubble = isBubble(storedBubble) ? storedBubble : DEFAULT_BUBBLE
+  const { look, problems } = buildLook(name, { motion, glass, blur, sound, soundTool, accent, corner, bubble, wall: wallSvg !== undefined })
   const entry = LOOKS[name]
   pinnedScheme = entry.dark === undefined ? 'light' : entry.light === undefined ? 'dark' : undefined
   const scene = LOOKS[name].scene
@@ -520,9 +586,16 @@ async function apply($: EngineInterface, restoreCache = false): Promise<string> 
   }
   let set: { isDrawn: boolean; reason?: string } = { isDrawn: false, reason: 'not attached' }
   let applied: ThemeSetArgs = look
+  lastLook = look
+  let dressing = false
 
   const sameLook = restored !== undefined && JSON.stringify(look) === JSON.stringify(restored.look)
-  if (!sameLook) {
+  if (outside !== null) {
+    // At a start the other mod sets its own, which the hook below dresses; after a change,
+    // ask it to show its scene again.
+    dressing = restoreCache || (await replayOutside($, outside, look))
+    if (dressing) set = { isDrawn: true }
+  } else if (!sameLook) {
     try {
       set = await $.theme.set(look)
     } catch (error) {
@@ -546,7 +619,7 @@ async function apply($: EngineInterface, restoreCache = false): Promise<string> 
   await update($, parts, () => ({ ...DEFAULT_PARTS, ...previousParts, pet: resolvePetMode(previousParts.pet ?? DEFAULT_PET_MODE) }))
   // Keep what stands for the next session's first moment; write only when it changed.
   const keep: LookCache = { look: applied, scene, glow: glowSettings }
-  if (!isLookCache(cached) || JSON.stringify(cached) !== JSON.stringify(keep)) {
+  if (!dressing && (!isLookCache(cached) || JSON.stringify(cached) !== JSON.stringify(keep))) {
     await $.store.set(STORE_LOOK_CACHE, keep).catch(() => undefined)
   }
   // Not drawn yet is the usual case at session.start: the mod loads before the desktop attaches,
@@ -560,7 +633,77 @@ async function apply($: EngineInterface, restoreCache = false): Promise<string> 
     $.ui.invalidate('ui.render')
   }
 
-  return `${LOOKS[name].label}${motion ? ` · motion ${level} · glass ${glass}% · blur ${blur}` : ' (still)'}${sound ? ' · chimes' : ''}`
+  const over = dressing && outside !== null ? ` · over ${outside.plugin}: ${outside.scene}` : ''
+
+  return `${LOOKS[name].label}${motion ? ` · motion ${level} · glass ${glass}% · blur ${blur}` : ' (still)'}${sound ? ' · chimes' : ''}${over}`
+}
+
+/** The wallpaper scene for a Backdrop name, composed once per wallpaper, settings and palette. */
+async function wallSceneSvg($: EngineInterface, name: string): Promise<string | undefined> {
+  const tone = await read($, palette)
+  const key = `${name}|${tone}|${wallSvg?.length ?? 0}|${JSON.stringify(wallSet)}`
+  if (wallScene?.key !== key) {
+    wallScene = { key, svg: sceneSvg(name, { svg: wallSvg, settings: wallSet, palette: tone }) }
+  }
+
+  return wallScene.svg
+}
+
+/** Strips one pair of matching quotes round a typed path. */
+function unquote(text: string): string {
+  return /^(["']).*\1$/.test(text) ? text.slice(1, -1) : text
+}
+
+/**
+ * /facet wallpaper: a vector SVG made by tools/vectorize_wallpaper.py from the person's own
+ * picture, kept in this mod's store; `off` drops it; opacity, blur, dim and scrim tune it.
+ */
+async function wallpaperCommand($: EngineInterface, rest: string): Promise<string> {
+  const [word = '', value = ''] = rest.toLowerCase().split(/\s+/)
+  const tool = `${$.plugin.root}/tools/vectorize_wallpaper.py`
+  const how =
+    `A wallpaper is a vector SVG made from your picture: python -I "${tool}" "<picture>" "<out.svg>", ` +
+    'then /facet wallpaper "<out.svg>".'
+
+  if (rest === '') {
+    return `Usage: /facet wallpaper <file.svg>|off|opacity|blur|dim|scrim <n>. ${how}`
+  }
+  if (word === 'off') {
+    await $.store.delete(STORE_WALL_SVG)
+
+    return `Facet: ${await apply($)} · wallpaper off`
+  }
+  if (Object.hasOwn(WALL_RANGES, word)) {
+    const n = settingFromCommand(word, value)
+    if (n === undefined) {
+      const r = WALL_RANGES[word as keyof typeof WALL_RANGES]
+      const unit = word === 'blur' ? 'px' : '%'
+      const scale = word === 'blur' ? 1 : 100
+
+      return `Usage: /facet wallpaper ${word} <${r.min * scale}-${r.max * scale}> (${unit}).`
+    }
+    const kept = await $.store.get(STORE_WALL)
+    const next = wallSettings({ ...(typeof kept === 'object' && kept !== null ? (kept as Partial<WallSettings>) : {}), [word]: n })
+    await $.store.set(STORE_WALL, next)
+
+    return `Facet: ${await apply($)} · wallpaper ${word} ${value}`
+  }
+  const path = unquote(rest)
+  if (!/\.svg$/i.test(path)) {
+    return `Facet takes a vector SVG, not a picture. ${how}`
+  }
+  let text: string
+  try {
+    text = String(await $.fs.read(path))
+  } catch (error) {
+    return `Facet could not read ${path}: ${String(error)}`
+  }
+  if (text.length > WALL_SOURCE_LIMIT || parseWallpaper(text) === undefined) {
+    return `Facet can't use ${path} as a wallpaper: it must be the vectorizer's SVG, under ${WALL_SOURCE_LIMIT} characters. ${how}`
+  }
+  await $.store.set(STORE_WALL_SVG, text)
+
+  return `Facet: ${await apply($)} · wallpaper on`
 }
 
 // ── The plugin's own settings page (userConfig) ──────────────────────────────
@@ -730,7 +873,7 @@ export async function runFacetCommand($: EngineInterface, args: string): Promise
       .map(([key, look]) => `  ${key === current ? '●' : '○'} ${key} — ${look.label}`)
       .join('\n')
 
-    return { text: `Facet looks:\n${list}\n\n/facet <look> · /facet usage | settings | about · /facet motion off|subtle|standard|ultra · /facet fps 30|60 · /facet hud|pets|spinner|fold|toolrows|menu|sound on|off · /facet pets ${LOCAL_PRISM_PETS ? 'prism|clawd|duo' : 'duo'} · /facet glass <10-90> · /facet blur <0-64> · /facet rim default|warm|cobalt|iris|amber|mono · /facet aura <0-100> · /facet accent follow|cobalt|iris|amber|mono · /facet corner sharp|balanced|soft · /facet sound tool on|off` }
+    return { text: `Facet looks:\n${list}\n\n/facet <look> · /facet usage | settings | about · /facet motion off|subtle|standard|ultra · /facet fps 30|60 · /facet hud|pets|spinner|fold|toolrows|menu|sound on|off · /facet pets ${LOCAL_PRISM_PETS ? 'prism|clawd|duo' : 'duo'} · /facet glass <10-90> · /facet blur <0-64> · /facet rim default|warm|cobalt|iris|amber|mono · /facet aura <0-100> · /facet accent follow|cobalt|iris|amber|mono · /facet corner sharp|balanced|soft · /facet bubble classic|prism|aura · /facet ripple off|home|on · /facet wallpaper <file.svg>|off · /facet sound tool on|off` }
   }
   if (first === 'usage') {
     const now = await clockNow($)
@@ -815,6 +958,25 @@ export async function runFacetCommand($: EngineInterface, args: string): Promise
 
     return { text: `Facet: ${await apply($)} · accent ${second}` }
   }
+  if (first === 'ripple') {
+    if (!isRipple(second)) {
+      return { text: `Usage: /facet ripple <${RIPPLE_MODES.join('|')}> — where a press ripples the backdrop: nowhere, on an empty conversation (Prism's default), or everywhere.` }
+    }
+    await $.store.set(STORE_RIPPLE, second)
+
+    return { text: `Facet: ${await apply($)} · ripple ${second}` }
+  }
+  if (first === 'wallpaper') {
+    return { text: await wallpaperCommand($, args.trim().slice('wallpaper'.length).trim()) }
+  }
+  if (first === 'bubble') {
+    if (!isBubble(second)) {
+      return { text: `Usage: /facet bubble <${BUBBLE_STYLES.join('|')}> — your message bubbles: classic smoked glass, a prism edge, or an accent aura.` }
+    }
+    await $.store.set(STORE_BUBBLE, second)
+
+    return { text: `Facet: ${await apply($)} · bubble ${second}` }
+  }
   if (first === 'corner') {
     if (!isCorner(second)) {
       return { text: `Usage: /facet corner <${Object.keys(CORNER_PRESETS).join('|')}> — how round your message bubbles and the tool rows are.` }
@@ -881,6 +1043,20 @@ export async function runFacetCommand($: EngineInterface, args: string): Promise
   return { text: `Facet: ${await apply($)}` }
 }
 
+let bgToolCalls = 0
+let lastWaitingBg = false
+
+async function syncWaitingBg($: EngineInterface): Promise<void> {
+  const agents = await $.agent.list().catch(() => [])
+  const hasRunningAgent = Array.isArray(agents) && agents.some(a => a.status === 'running')
+  const next = bgToolCalls > 0 || hasRunningAgent
+  if (next !== lastWaitingBg) {
+    lastWaitingBg = next
+    await update($, waitingBg, () => next)
+    $.ui.invalidate('ui.render')
+  }
+}
+
 export const register: Register = (on, options) => {
   // Parts kept in files of their own: the stats row under the message box, the transcript.
   registerHudRow(on, options)
@@ -892,6 +1068,43 @@ export const register: Register = (on, options) => {
   let lastSlashAt = -10_000
   let lastModel: string | undefined
   let lastEffort: string | undefined
+
+  // Beside a backdrop mod: its set keeps its backdrop, glass and mode, and takes Facet's colors,
+  // style and sound; Facet then sets nothing over it until that mod clears.
+  on('theme.set', async ($, e, next) => {
+    const by = next.origin.plugin
+    if (!BACKDROP_PLUGINS.includes(by) || e.backdrop === undefined) {
+      return next(e)
+    }
+    // A fault of Facet's must never cost the other mod its theme: then it passes undressed.
+    let dressed = e
+    try {
+      const scene = sceneOf(e.backdrop)
+      if (scene !== undefined) {
+          await update($, externalBackdrop, () => ({ plugin: by, scene }))
+      }
+      dressed = dressBackdrop(e, lastLook ?? (await lookNow($)))
+    } catch (error) {
+      $.ui.log(`Facet: left ${by}'s theme undressed (${String(error)})`)
+    }
+
+    return next(dressed)
+  })
+  on('theme.clear', async ($, e, next) => {
+    if (!BACKDROP_PLUGINS.includes(next.origin.plugin)) {
+      return next(e)
+    }
+    const cleared = await next(e)
+    // Their backdrop is gone: Facet's own prism backdrop and look again.
+    try {
+      await update($, externalBackdrop, () => null)
+      await apply($)
+    } catch (error) {
+      $.ui.log(`Facet: could not set its own look again (${String(error)})`)
+    }
+
+    return cleared
+  })
 
   // The engine pushes its figures after each main-thread turn and whenever a rate-limit
   // window moves a point, a compaction included: the footer takes them as they come.
@@ -905,11 +1118,12 @@ export const register: Register = (on, options) => {
   })
 
   on('session.start', async ($, e, next) => {
+    await update($, homeScreen, () => true)
     // Submit the theme before command registration and telemetry refresh.
     await apply($, true)
     await $.command.register({
       name: 'facet',
-      description: `Facet theme (Obsidian Prism port): obsidian | warm | obsidian-dark | daylight-crystal | warm-charcoal | warm-alabaster | motion off|subtle|standard|ultra | fps 30|60 | hud|pets|spinner|fold|toolrows|menu|sound on|off | pets ${LOCAL_PRISM_PETS ? 'prism|clawd|duo' : 'duo'} | glass <10-90> | blur <0-64> | rim <tone> | aura <0-100> | accent <tone> | corner sharp|balanced|soft | sound tool on|off | about`,
+      description: `Facet theme (Obsidian Prism port): obsidian | warm | obsidian-dark | daylight-crystal | warm-charcoal | warm-alabaster | motion off|subtle|standard|ultra | fps 30|60 | hud|pets|spinner|fold|toolrows|menu|sound on|off | pets ${LOCAL_PRISM_PETS ? 'prism|clawd|duo' : 'duo'} | glass <10-90> | blur <0-64> | rim <tone> | aura <0-100> | accent <tone> | corner sharp|balanced|soft | bubble classic|prism|aura | ripple off|home|on | wallpaper <file.svg>|off | sound tool on|off | about`,
     })
     // The plugin's settings page: filled from the store the first time, read in after that.
     if (await syncSettingsPage($).catch(() => false)) await apply($)
@@ -985,6 +1199,8 @@ export const register: Register = (on, options) => {
       const now = await clockNow($)
       await update($, telemetry, t => ({ ...t, turns: t.turns + 1 }))
       await update($, phase, () => 'working' as Phase)
+      // The conversation leaves the home screen: home-only ripples stop from here.
+      await update($, homeScreen, () => false)
       // Prism's reply-start surge: a prismatic arc rising from the bottom.
       firePulse($, PULSE_KINDS.start)
       if (now - lastSubmitAt > 1500) {
@@ -998,8 +1214,13 @@ export const register: Register = (on, options) => {
   })
 
   on('tool.call', async ($, e, next) => {
+    const isBgWait = isBackgroundWaitTool(e.tool, e.input)
     await update($, telemetry, t => ({ ...t, steps: t.steps + 1 }))
     await update($, activeTools, n => n + 1)
+    if (isBgWait) {
+      bgToolCalls += 1
+      await syncWaitingBg($)
+    }
 
     try {
       const res = await next(e)
@@ -1012,6 +1233,10 @@ export const register: Register = (on, options) => {
       return res
     } finally {
       await update($, activeTools, n => Math.max(0, n - 1))
+      if (isBgWait) {
+        bgToolCalls = Math.max(0, bgToolCalls - 1)
+        await syncWaitingBg($)
+      }
     }
   })
 
@@ -1023,7 +1248,15 @@ export const register: Register = (on, options) => {
       activity: bumpActivity(l),
     }))
 
-    return next(e)
+    const res = await next(e)
+    await syncWaitingBg($)
+    return res
+  })
+
+  on('agent.report', async ($, e, next) => {
+    const res = await next(e)
+    await syncWaitingBg($)
+    return res
   })
 
   on('session.compact', async ($, e, next) => {
@@ -1118,6 +1351,8 @@ export const register: Register = (on, options) => {
       const failed = !aborted && (e.reason === 'error' || e.reason === 'refusal')
       await update($, phase, () => (failed ? 'error' : aborted ? 'idle' : 'done') as Phase)
       await update($, activeTools, () => 0)
+      bgToolCalls = 0
+      await syncWaitingBg($)
       if (aborted) {
         await update($, lead, l => ({
           clawd: shift(l.clawd, 'worry', now),
@@ -1151,6 +1386,8 @@ export const register: Register = (on, options) => {
     const now = await clockNow($)
     await update($, phase, () => 'idle' as Phase)
     await update($, activeTools, () => 0)
+    bgToolCalls = 0
+    await syncWaitingBg($)
     await update($, lead, l => ({
       clawd: shift(l.clawd, 'worry', now),
       cat: shift(l.cat, 'worry', now),
@@ -1251,7 +1488,7 @@ export const register: Register = (on, options) => {
         : state === 'error'
           ? 'angry'
           : 'rest'
-    const catBase: PetTouchProps['catBase'] = isCompacting || isWorking ? 'asleep' : 'rest'
+    const catBase: CatBase = isCompacting || isWorking ? 'asleep' : 'rest'
     const leads = await read($, lead)
     const now = await clockNow($)
     const clawdLead = opening(leads.clawd, () => clawdBase === 'rest' || clawdBase === 'angry', now)
@@ -1380,14 +1617,16 @@ export const register: Register = (on, options) => {
     if (e.surface !== 'desktop' && e.surface !== 'mobile') {
       return next(e)
     }
-    const scene = e.props.scene.startsWith('facet-') ? sceneSvg(e.props.scene.slice('facet-'.length)) : undefined
+    const name = e.props.scene.startsWith('facet-') ? e.props.scene.slice('facet-'.length) : undefined
+    const isWall = name !== undefined && isWallScene(name)
+    const scene = name === undefined ? undefined : isWall ? await wallSceneSvg($, name) : sceneSvg(name)
 
     if (scene === undefined) {
       return next(e)
     }
     const elements = $.ui.resolve(e)
     const { Svg } = elements
-    const picture = <Svg source={scene} alt="A slow prism-colored glow along the horizon" />
+    const picture = <Svg source={scene} alt={isWall ? 'Your wallpaper under a smoked veil' : 'A slow prism-colored glow along the horizon'} />
 
     if (!('Shader' in elements) || elements.Shader === undefined) {
       return picture
@@ -1406,6 +1645,9 @@ export const register: Register = (on, options) => {
       rimTone: glowSettings.rimTone,
       aura: glowSettings.aura / 100,
       pulse,
+      ripples: glowSettings.ripples,
+      home: await read($, homeScreen),
+      wallpaper: isWall,
     })
 
     // fps is fixed in a shader file (30 or 60): backdrop-shader-60.ts is the same shader at 60,

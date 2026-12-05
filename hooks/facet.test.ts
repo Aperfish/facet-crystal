@@ -18,6 +18,7 @@ function catchSets(on: Parameters<Parameters<typeof test>[1]>[1]): ThemeSetArgs[
 
     return { value: undefined }
   })
+  on('store.delete', (_, e) => (store.delete(e.key), { value: undefined }))
   on('theme.set', (_, e) => {
     sets.push(e)
 
@@ -233,9 +234,14 @@ test('/facet accent, corner and sound tool reach the theme, and each look names 
   await $.command.run({ command: 'facet', args: 'accent follow' })
   expect(sets.at(-1)?.colors?.inputs.dark?.['role-accent-fill']).toBe(own)
 
+  const before = JSON.stringify(sets.at(-1)?.style)
   await $.command.run({ command: 'facet', args: 'corner soft' })
-  expect(sets.at(-1)?.style?.UserMessage?.radius).toBe(22)
-  expect(sets.at(-1)?.style?.ToolUse?.radius).toBe(10)
+  // The faceted bubble cuts its corners deeper: its drawing changes with the preset.
+  expect(JSON.stringify(sets.at(-1)?.style)).not.toBe(before)
+  const soft = JSON.stringify(sets.at(-1)?.style)
+  await $.command.run({ command: 'facet', args: 'bubble prism' })
+  expect(JSON.stringify(sets.at(-1)?.style)).not.toBe(soft)
+  expect((await $.command.run({ command: 'facet', args: 'bubble glossy' })).text).toContain('Usage: /facet bubble')
 
   await $.command.run({ command: 'facet', args: 'sound on' })
   expect(sets.at(-1)?.sound?.cues?.tool).toBeUndefined()
@@ -244,4 +250,28 @@ test('/facet accent, corner and sound tool reach the theme, and each look names 
 
   expect((await $.command.run({ command: 'facet', args: 'accent neon' })).text).toContain('Usage: /facet accent')
   expect((await $.command.run({ command: 'facet', args: 'corner round' })).text).toContain('Usage: /facet corner')
+})
+
+// Modified 2026-12-05: round four's /facet ripple and /facet wallpaper.
+const WALL = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" data-grain="12"><g><path fill="#2a3140" d="M0 0L1600 0L1600 900L0 900Z"/><path fill="#c08050" d="M200 200L900 300L400 800Z"/></g></svg>'
+
+test('/facet ripple and /facet wallpaper reach the theme; a picture that is not SVG is turned away', async ($, on) => {
+  const sets = catchSets(on)
+  const files = new Map([['C:/pics/wall.svg', WALL], ['C:/pics/photo.png', 'PNG']])
+  // The engine may hand the path on resolved: match it by its file name.
+  on('fs.read', (_, e) => ({ value: [...files].find(([path]) => e.path.split('\\').join('/').endsWith(path.split('/').pop()))?.[1] ?? '' }))
+
+  expect((await $.command.run({ command: 'facet', args: 'ripple on' })).text).toContain('ripple on')
+  expect((await $.command.run({ command: 'facet', args: 'ripple sometimes' })).text).toContain('Usage: /facet ripple')
+
+  expect((await $.command.run({ command: 'facet', args: 'wallpaper "C:/pics/photo.png"' })).text).toContain('vectorize_wallpaper.py')
+  const on1 = await $.command.run({ command: 'facet', args: 'wallpaper "C:/pics/wall.svg"' })
+  expect(on1.text).toContain('wallpaper on')
+  expect(sets.at(-1)?.backdrop?.scene).toMatch(/^facet-wall/)
+
+  expect((await $.command.run({ command: 'facet', args: 'wallpaper dim 30' })).text).toContain('wallpaper dim 30')
+  expect((await $.command.run({ command: 'facet', args: 'wallpaper blur 99' })).text).toContain('Usage: /facet wallpaper blur')
+
+  await $.command.run({ command: 'facet', args: 'wallpaper off' })
+  expect(sets.at(-1)?.backdrop?.scene).not.toMatch(/^facet-wall/)
 })

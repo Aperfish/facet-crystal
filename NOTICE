@@ -12,10 +12,6 @@ Licensed as a whole under the GNU General Public License v3.0 only
 of the upstream NOTICE below (GPL-3.0 Section 7).
 
 Modifications (2026-12-04):
-  - 2026-12-05: v0.2.0-test.1 uses Shard and Mochi in the shareable build.
-    The original Prism companion pixels can be loaded from an existing local
-    Facet copy for personal testing. Those assets, the old SVG renderer,
-    and their generators are absent from this distribution.
   - Ported the four palettes (Obsidian Dark, Daylight Crystal, Warm Charcoal,
     Warm Alabaster) from style.css to Claude Code desktop design-system colors
     (hooks/palettes.js).
@@ -93,6 +89,9 @@ Modifications (2026-12-04):
     second set or redraw for the same theme and glow.
   - 2026-12-05: the footer keeps speed and tokens only, compact, as the status line on the
     row of the model and effort; context and quota stay in the usage pane (hooks/hud-row.tsx).
+  - 2026-12-05: the footer figures centered under the message box and the app's "facet" tag
+    pushed to the left edge, by em spaces measured against the viewport's columns and held by a
+    faint dot at each end, as Desktop trims outer spaces (hooks/hud-row.tsx).
   - 2026-12-05: Prism's awaiting-decision glow (conv-aura.js) and Clawd's tilt on every wait
     on the person, a tool's permission prompt included (session.state, hooks/register.tsx).
   - 2026-12-05, third round:
@@ -116,6 +115,23 @@ Modifications (2026-12-04):
   - 2026-12-05: Clawd thinks with Prism's -9 degree head tilt (dual-mascot-rig.js), turned
     pixel by pixel about its pivot, and shows the question mark only then; while a tool call
     streams its arguments or runs, he plays the working pose (hooks/pet-touch.tsx, register.tsx).
+  - 2026-12-05, fourth round:
+    - beside Anthropic's theme-examples plugin (Apache-2.0, not included): its backdrop
+      stands, and Facet adds its colors, style and sound to that plugin's own theme set; a
+      Facet change asks it to show its scene again for the session; when it clears, Facet's
+      own prism backdrop returns (hooks/coexist.js, register.tsx). No theme-examples code is
+      copied; it is read for its command name and scene ids only.
+    - Prism's faceted Smoked Obsidian surfaces (style.css): the message bubble and tool row
+      drawn as nine-slice vector fills with cut corners, a top highlight, an inner bevel and
+      a sheen, in classic, prism and aura styles, /facet bubble (hooks/facets.js).
+    - a wallpaper vectorizer for the person's own picture (tools/vectorize_wallpaper.py) and
+      its scene composition after Prism's Wallpaper Beta opacity, blur, dim and conversation
+      scrim (hooks/wallpaper.js, scene.js); nothing derived from a person's picture ships.
+      /facet wallpaper sets it under the glow, bent by the ripples (register.tsx).
+    - backdrop shader closer to Prism's conv-aura.js (balanced dark aura, breathing, amber,
+      rose and jade moments), ripple-core.js (the taller home horizon) and prism-rim-canvas.js
+      (the resting accent glow on the composer's top-right edge); Prism's ripple and
+      convRipple split as /facet ripple off|home|on, home by default (hooks/backdrop*.{ts,js}).
   - Prism's long code-block fold (host-workbench-enhancer.js): a reply's fenced block
     of 48 lines or more gets a fold pill (hooks/transcript.tsx, hooks/transcript-fold.js).
   - Optional companion "Clawd" pixel crab (hooks/clawd-sprites.js, generated

@@ -7,6 +7,8 @@
 // Modified 2026-12-05: scheme, rim tone, aura strength and event pulses as values.
 // Modified 2026-12-05: start and longDone pulse kinds (a surge as a reply starts, an echo
 // wave when a long task finishes) and finishKind to pick done, longDone or error.
+// Modified 2026-12-05: ripple modes (Prism's ripple and convRipple), the home screen and the
+// wallpaper flag, packed with the pulse kind into the shader's `kind` value (packKind).
 
 import { SPECTRUM } from './hud.js'
 
@@ -29,8 +31,55 @@ export function finishKind({ failed, durationMs }) {
   return durationMs >= LONG_TURN_MS ? PULSE_KINDS.longDone : PULSE_KINDS.done
 }
 
-/** The Backdrop shader's values, each within the range backdrop-shader.ts declares. */
-export function shaderValues({ palette, scheme, phase, tools, contextPercent, rimTone, aura, pulse }) {
+/**
+ * The ripple modes `/facet ripple` takes, in shader order: off, home only (Prism's ripple on,
+ * convRipple off), everywhere (both on).
+ */
+export const RIPPLE_MODES = ['off', 'home', 'on']
+
+/** A ripple mode as the shader counts it: 0 off, 1 home only, 2 everywhere (the default). */
+export function rippleCode(ripples) {
+  if (typeof ripples === 'number' && Number.isFinite(ripples)) return Math.min(2, Math.max(0, Math.round(ripples)))
+  const i = RIPPLE_MODES.indexOf(ripples)
+
+  return i < 0 ? 2 : i
+}
+
+/**
+ * The shader's `kind` value, which carries the mode as well as the event, as the shader allows
+ * only 8 values:
+ *
+ *   kind = event + 6 * mode            event 0..5, PULSE_KINDS (0 none yet)
+ *   mode = (2 - ripples) + 3 * home + 6 * wallpaper
+ *          ripples 0 off, 1 home only, 2 everywhere; home and wallpaper 0 or 1
+ *
+ * so kind runs 0 to 71. Mode 0 (ripples everywhere, a conversation, no wallpaper) is the look
+ * before the modes existed, so a caller that leaves them out sends the bare event. The shader
+ * reads the mode only once the eased value has come to rest on a whole number, and fires a
+ * pulse only then, so the easing never plays a wrong kind or flips a flag on the way.
+ */
+export function packKind({ kind, ripples, home, wallpaper }) {
+  const event = Math.min(5, Math.max(0, Math.round(kind) || 0))
+  const mode = 2 - rippleCode(ripples) + 3 * (home ? 1 : 0) + 6 * (wallpaper ? 1 : 0)
+
+  return event + 6 * mode
+}
+
+/** packKind undone: what the shader reads from `kind`. */
+export function unpackKind(value) {
+  const code = Math.round(value)
+  const mode = Math.floor(code / 6)
+
+  return { kind: code - 6 * mode, ripples: 2 - (mode % 3), home: Math.floor(mode / 3) % 2 === 1, wallpaper: mode >= 6 }
+}
+
+/**
+ * The Backdrop shader's values, each within the range backdrop-shader.ts declares. ripples,
+ * home and wallpaper are optional: ripples 'off' | 'home' | 'on' (or 0, 1, 2; everywhere when
+ * left out), home true on an empty conversation (Prism's home screen), wallpaper true when the
+ * Svg under the shader is a wallpaper to show whole.
+ */
+export function shaderValues({ palette, scheme, phase, tools, contextPercent, rimTone, aura, pulse, ripples, home, wallpaper }) {
   const work = phase === 'working' ? (tools > 0 ? 2 : 1) : phase === 'compacting' ? 1 : 0
   const context = contextPercent === null || contextPercent === undefined ? 0 : contextPercent / 100
   const tone = RIM_TONES.indexOf(rimTone)
@@ -44,7 +93,7 @@ export function shaderValues({ palette, scheme, phase, tools, contextPercent, ri
     aura: Math.min(1, Math.max(0, aura)),
     // The counter wraps below the range's top; the shader ignores a step back.
     pulse: pulse.n % 1000,
-    kind: Math.min(5, Math.max(0, pulse.kind)),
+    kind: packKind({ kind: pulse.kind, ripples, home, wallpaper }),
   }
 }
 

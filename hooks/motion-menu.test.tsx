@@ -6,6 +6,7 @@
 // @ts-nocheck: the test stubs answer only the fields the mod reads.
 
 import { expect, test } from 'claude-code/testing'
+import { PULSE_KINDS, unpackKind } from './backdrop.js'
 
 const START = { cwd: 'C:/work', surface: 'desktop', isInteractive: true }
 const BACKDROP = {
@@ -86,9 +87,12 @@ test('a motion level that does not exist is refused and changes nothing', async 
 
 test('at standard a reply starts without the surge, and a long task ends with a plain done', async ($, on) => {
   engine(on, { motion: 'standard' })
+  on('command.register', () => ({ value: undefined }))
+  on('config.list', () => ({ value: [] }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', () => ({ text: '' }))
-  await $.session.start(START).catch(() => undefined)
+  await $.session.start(START)
   const before = (await backdrop($)).values.pulse
 
   await $.turn.start({ text: 'hi', turnId: 't1' })
@@ -96,11 +100,11 @@ test('at standard a reply starts without the surge, and a long task ends with a 
   await $.turn.complete({ reason: 'answer', answer: 'ok', durationMs: 20_000, isAborted: false, turnId: 't1' })
   const values = (await backdrop($)).values
   expect(values.pulse).toBe(before + 1)
-  expect(values.kind).toBe(2)
+  expect(unpackKind(values.kind).kind).toBe(PULSE_KINDS.done)
   // An error still says so.
   await $.turn.start({ text: 'again', turnId: 't2' })
   await $.turn.complete({ reason: 'error', answer: '', durationMs: 900, isAborted: false, turnId: 't2' })
-  expect((await backdrop($)).values.kind).toBe(1)
+  expect(unpackKind((await backdrop($)).values.kind).kind).toBe(PULSE_KINDS.error)
 })
 
 test('a motion switch stored by an older Facet reads as off or ultra', async ($, on) => {

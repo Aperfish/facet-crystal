@@ -8,6 +8,7 @@
 // the palette presets and the tool cue.
 // Modified 2026-12-05: accent, corner and tool-cue controls and their config fields.
 // Modified 2026-12-05: the settings pane's tests moved to settings.test.tsx with its rebuild.
+// Modified 2026-12-06: a theme card names the look without "(auto)".
 // @ts-nocheck: the test stubs answer only the fields the mod reads.
 import { expect, test } from 'claude-code/testing'
 
@@ -195,7 +196,7 @@ test('the settings pane shows a swatch for each look and the usage pane its char
   const settings = await $.ui.mount({ ...PANE, requestId: 'facet-settings' })
 
   expect((await settings.findAll({ type: 'Svg' })).length).toBeGreaterThanOrEqual(6)
-  expect((await settings.find({ type: 'Button', key: 'seg-look-warm', text: /Warm \(auto\)/ }))?.props.variant).toBe('secondary')
+  expect((await settings.find({ type: 'Button', key: 'seg-look-warm', text: /^Warm$/ }))?.props.variant).toBe('secondary')
   await settings.unmount()
 
   const usage = await $.ui.mount({ ...PANE, requestId: 'facet-usage' })
