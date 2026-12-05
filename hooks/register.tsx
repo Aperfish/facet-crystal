@@ -47,6 +47,8 @@
 // Modified 2026-12-05: the backdrop shader is told the scheme, rim tone, aura strength and
 // event pulses (error, done, ask); /facet rim and /facet aura; the band's static rim line
 // gives way while the shader draws the composer light.
+// Modified 2026-12-05: /facet's handler named and handed to the settings pane, whose buttons
+// never reached it through $.command.run (the engine skips a plugin's own hooks there).
 //
 // This program is free software: you can redistribute it and/or modify it under
 // the terms of the GNU General Public License as published by the Free Software
@@ -523,6 +525,145 @@ async function playSlashTheater($: EngineInterface, cmd: string, now: number): P
     activity: bumpActivity(l),
   }))
   return true
+}
+
+/** /facet's handler: the command's hook runs it, and the settings pane imports it (see panes.tsx). */
+export async function facetCommand($: EngineInterface, args: string): Promise<{ text: string }> {
+  const [first = '', second = '', third = ''] = args.trim().toLowerCase().split(/\s+/)
+
+  if (first === '' || first === 'help') {
+    const current = await $.store.get(STORE_LOOK)
+    const list = (Object.entries(LOOKS) as [LookName, (typeof LOOKS)[LookName]][])
+      .map(([key, look]) => `  ${key === current ? '●' : '○'} ${key} — ${look.label}`)
+      .join('\n')
+
+    return { text: `Facet looks:\n${list}\n\n/facet <look> · /facet usage | settings | about · /facet motion|hud|pets|spinner|fold|toolrows|sound on|off · /facet pets ${LOCAL_PRISM_PETS ? 'prism|clawd|duo' : 'duo'} · /facet glass <10-90> · /facet blur <0-64> · /facet rim default|warm|cobalt|iris|amber|mono · /facet aura <0-100> · /facet accent follow|cobalt|iris|amber|mono · /facet corner sharp|balanced|soft · /facet sound tool on|off` }
+  }
+  if (first === 'usage') {
+    const now = await clockNow($)
+    await update($, lead, l => ({
+      clawd: cueActor(l.clawd, 'gaze', false, now),
+      cat: cueActor(l.cat, 'gaze', false, now),
+      activity: bumpActivity(l),
+    }))
+    await $.ui.open({ id: USAGE_PANE, title: USAGE_TITLE })
+    return { text: 'Facet: opened usage pane.' }
+  }
+  if (first === 'settings') {
+    await $.ui.open({ id: SETTINGS_PANE, title: SETTINGS_TITLE })
+    return { text: 'Facet: opened settings pane.' }
+  }
+  if (first === 'about') {
+    return { text: ABOUT }
+  }
+  if (first === 'motion') {
+    if (second !== 'on' && second !== 'off') {
+      return { text: 'Usage: /facet motion on|off' }
+    }
+    await $.store.set(STORE_MOTION, second === 'on')
+
+    return { text: `Facet: ${await apply($)}` }
+  }
+  if (first === 'pets' && (second === 'prism' || second === 'clawd' || second === 'duo')) {
+    if (second !== 'duo' && !LOCAL_PRISM_PETS) {
+      return { text: 'Facet: this pet mode requires the local Prism art. See the test repository README.' }
+    }
+    const shown: Parts = { ...(await read($, parts)), pets: true, pet: second as Pet }
+    await $.store.set(STORE_PARTS, shown)
+    await update($, parts, () => shown)
+
+    return { text: `Facet: pets ${second}` }
+  }
+  if (first === 'hud' || first === 'pets' || first === 'spinner' || first === 'fold' || first === 'toolrows') {
+    if (second !== 'on' && second !== 'off') {
+      return { text: `Usage: /facet ${first} on|off` }
+    }
+    const shown: Parts = { ...DEFAULT_PARTS, ...(await read($, parts)), [first]: second === 'on' }
+    await $.store.set(STORE_PARTS, shown)
+    await update($, parts, () => shown)
+
+    return { text: `Facet: ${first} ${second}` }
+  }
+  if (first === 'sound' && second === 'tool') {
+    if (third !== 'on' && third !== 'off') {
+      return { text: 'Usage: /facet sound tool on|off — a very soft tick as a tool starts, with the chimes on.' }
+    }
+    await $.store.set(STORE_SOUND_TOOL, third === 'on')
+
+    return { text: `Facet: ${await apply($)} · tool cue ${third}` }
+  }
+  if (first === 'accent') {
+    if (!isAccent(second)) {
+      return { text: `Usage: /facet accent <${Object.keys(ACCENT_TONES).join('|')}> — the accent colour of the whole look (follow keeps the look's own).` }
+    }
+    await $.store.set(STORE_ACCENT, second)
+
+    return { text: `Facet: ${await apply($)} · accent ${second}` }
+  }
+  if (first === 'corner') {
+    if (!isCorner(second)) {
+      return { text: `Usage: /facet corner <${Object.keys(CORNER_PRESETS).join('|')}> — how round your message bubbles and the tool rows are.` }
+    }
+    await $.store.set(STORE_CORNER, second)
+
+    return { text: `Facet: ${await apply($)} · corner ${second}` }
+  }
+  if (first === 'sound') {
+    if (second !== 'on' && second !== 'off') {
+      return { text: 'Usage: /facet sound on|off — quiet crystal chimes; the app plays them once its speaker is on.' }
+    }
+    await $.store.set(STORE_SOUND, second === 'on')
+
+    return { text: `Facet: ${await apply($)}` }
+  }
+  if (first === 'glass') {
+    const percent = Number(second.replace('%', ''))
+
+    if (second === '' || !Number.isInteger(percent) || percent < GLASS_MIN || percent > GLASS_MAX) {
+      return {
+        text: `Usage: /facet glass <${GLASS_MIN}-${GLASS_MAX}> — how opaque the sidebar and panels are over the glow (default ${DEFAULT_GLASS}; lower shows more glow).`,
+      }
+    }
+    await $.store.set(STORE_GLASS, percent)
+
+    return { text: `Facet: ${await apply($)}` }
+  }
+  if (first === 'blur') {
+    const points = Number(second)
+
+    if (second === '' || !Number.isInteger(points) || points < BLUR_MIN || points > BLUR_MAX) {
+      return {
+        text: `Usage: /facet blur <${BLUR_MIN}-${BLUR_MAX}> — how far the glow blurs behind the sidebar and panels, in points (default ${DEFAULT_BLUR}).`,
+      }
+    }
+    await $.store.set(STORE_BLUR, points)
+
+    return { text: `Facet: ${await apply($)}` }
+  }
+  if (first === 'rim') {
+    if (!isRimTone(second)) {
+      return { text: `Usage: /facet rim <${RIM_TONES.join('|')}> — the colour of the light round the message box.` }
+    }
+    await $.store.set(STORE_RIM, second)
+
+    return { text: `Facet: ${await apply($)} · rim ${second}` }
+  }
+  if (first === 'aura') {
+    const percent = Number(second.replace('%', ''))
+
+    if (second === '' || !Number.isInteger(percent) || percent < 0 || percent > 100) {
+      return { text: `Usage: /facet aura <0-100> — how strong the backdrop glow is (default ${DEFAULT_AURA}; 0 leaves the page plain).` }
+    }
+    await $.store.set(STORE_AURA, percent)
+
+    return { text: `Facet: ${await apply($)} · aura ${percent}%` }
+  }
+  if (!isLook(first)) {
+    return { text: `Unknown look "${first}". Try: ${Object.keys(LOOKS).join(', ')}` }
+  }
+  await $.store.set(STORE_LOOK, first)
+
+  return { text: `Facet: ${await apply($)}` }
 }
 
 export const register: Register = (on, options) => {
@@ -1009,143 +1150,7 @@ export const register: Register = (on, options) => {
     )
   })
 
-  on('command.run', { command: 'facet' }, async ($, e) => {
-    const [first = '', second = '', third = ''] = e.args.trim().toLowerCase().split(/\s+/)
-
-    if (first === '' || first === 'help') {
-      const current = await $.store.get(STORE_LOOK)
-      const list = (Object.entries(LOOKS) as [LookName, (typeof LOOKS)[LookName]][])
-        .map(([key, look]) => `  ${key === current ? '●' : '○'} ${key} — ${look.label}`)
-        .join('\n')
-
-      return { text: `Facet looks:\n${list}\n\n/facet <look> · /facet usage | settings | about · /facet motion|hud|pets|spinner|fold|toolrows|sound on|off · /facet pets ${LOCAL_PRISM_PETS ? 'prism|clawd|duo' : 'duo'} · /facet glass <10-90> · /facet blur <0-64> · /facet rim default|warm|cobalt|iris|amber|mono · /facet aura <0-100> · /facet accent follow|cobalt|iris|amber|mono · /facet corner sharp|balanced|soft · /facet sound tool on|off` }
-    }
-    if (first === 'usage') {
-      const now = await clockNow($)
-      await update($, lead, l => ({
-        clawd: cueActor(l.clawd, 'gaze', false, now),
-        cat: cueActor(l.cat, 'gaze', false, now),
-        activity: bumpActivity(l),
-      }))
-      await $.ui.open({ id: USAGE_PANE, title: USAGE_TITLE })
-      return { text: 'Facet: opened usage pane.' }
-    }
-    if (first === 'settings') {
-      await $.ui.open({ id: SETTINGS_PANE, title: SETTINGS_TITLE })
-      return { text: 'Facet: opened settings pane.' }
-    }
-    if (first === 'about') {
-      return { text: ABOUT }
-    }
-    if (first === 'motion') {
-      if (second !== 'on' && second !== 'off') {
-        return { text: 'Usage: /facet motion on|off' }
-      }
-      await $.store.set(STORE_MOTION, second === 'on')
-
-      return { text: `Facet: ${await apply($)}` }
-    }
-    if (first === 'pets' && (second === 'prism' || second === 'clawd' || second === 'duo')) {
-      if (second !== 'duo' && !LOCAL_PRISM_PETS) {
-        return { text: 'Facet: this pet mode requires the local Prism art. See the test repository README.' }
-      }
-      const shown: Parts = { ...(await read($, parts)), pets: true, pet: second as Pet }
-      await $.store.set(STORE_PARTS, shown)
-      await update($, parts, () => shown)
-
-      return { text: `Facet: pets ${second}` }
-    }
-    if (first === 'hud' || first === 'pets' || first === 'spinner' || first === 'fold' || first === 'toolrows') {
-      if (second !== 'on' && second !== 'off') {
-        return { text: `Usage: /facet ${first} on|off` }
-      }
-      const shown: Parts = { ...DEFAULT_PARTS, ...(await read($, parts)), [first]: second === 'on' }
-      await $.store.set(STORE_PARTS, shown)
-      await update($, parts, () => shown)
-
-      return { text: `Facet: ${first} ${second}` }
-    }
-    if (first === 'sound' && second === 'tool') {
-      if (third !== 'on' && third !== 'off') {
-        return { text: 'Usage: /facet sound tool on|off — a very soft tick as a tool starts, with the chimes on.' }
-      }
-      await $.store.set(STORE_SOUND_TOOL, third === 'on')
-
-      return { text: `Facet: ${await apply($)} · tool cue ${third}` }
-    }
-    if (first === 'accent') {
-      if (!isAccent(second)) {
-        return { text: `Usage: /facet accent <${Object.keys(ACCENT_TONES).join('|')}> — the accent colour of the whole look (follow keeps the look's own).` }
-      }
-      await $.store.set(STORE_ACCENT, second)
-
-      return { text: `Facet: ${await apply($)} · accent ${second}` }
-    }
-    if (first === 'corner') {
-      if (!isCorner(second)) {
-        return { text: `Usage: /facet corner <${Object.keys(CORNER_PRESETS).join('|')}> — how round your message bubbles and the tool rows are.` }
-      }
-      await $.store.set(STORE_CORNER, second)
-
-      return { text: `Facet: ${await apply($)} · corner ${second}` }
-    }
-    if (first === 'sound') {
-      if (second !== 'on' && second !== 'off') {
-        return { text: 'Usage: /facet sound on|off — quiet crystal chimes; the app plays them once its speaker is on.' }
-      }
-      await $.store.set(STORE_SOUND, second === 'on')
-
-      return { text: `Facet: ${await apply($)}` }
-    }
-    if (first === 'glass') {
-      const percent = Number(second.replace('%', ''))
-
-      if (second === '' || !Number.isInteger(percent) || percent < GLASS_MIN || percent > GLASS_MAX) {
-        return {
-          text: `Usage: /facet glass <${GLASS_MIN}-${GLASS_MAX}> — how opaque the sidebar and panels are over the glow (default ${DEFAULT_GLASS}; lower shows more glow).`,
-        }
-      }
-      await $.store.set(STORE_GLASS, percent)
-
-      return { text: `Facet: ${await apply($)}` }
-    }
-    if (first === 'blur') {
-      const points = Number(second)
-
-      if (second === '' || !Number.isInteger(points) || points < BLUR_MIN || points > BLUR_MAX) {
-        return {
-          text: `Usage: /facet blur <${BLUR_MIN}-${BLUR_MAX}> — how far the glow blurs behind the sidebar and panels, in points (default ${DEFAULT_BLUR}).`,
-        }
-      }
-      await $.store.set(STORE_BLUR, points)
-
-      return { text: `Facet: ${await apply($)}` }
-    }
-    if (first === 'rim') {
-      if (!isRimTone(second)) {
-        return { text: `Usage: /facet rim <${RIM_TONES.join('|')}> — the colour of the light round the message box.` }
-      }
-      await $.store.set(STORE_RIM, second)
-
-      return { text: `Facet: ${await apply($)} · rim ${second}` }
-    }
-    if (first === 'aura') {
-      const percent = Number(second.replace('%', ''))
-
-      if (second === '' || !Number.isInteger(percent) || percent < 0 || percent > 100) {
-        return { text: `Usage: /facet aura <0-100> — how strong the backdrop glow is (default ${DEFAULT_AURA}; 0 leaves the page plain).` }
-      }
-      await $.store.set(STORE_AURA, percent)
-
-      return { text: `Facet: ${await apply($)} · aura ${percent}%` }
-    }
-    if (!isLook(first)) {
-      return { text: `Unknown look "${first}". Try: ${Object.keys(LOOKS).join(', ')}` }
-    }
-    await $.store.set(STORE_LOOK, first)
-
-    return { text: `Facet: ${await apply($)}` }
-  })
+  on('command.run', { command: 'facet' }, ($, e) => facetCommand($, e.args))
 
   // The backdrop: the shader plays Prism's glow on the GPU over the SVG scene, which shows
   // alone wherever no shader plays (Reduce Motion, mobile, an older build, a failed shader).
