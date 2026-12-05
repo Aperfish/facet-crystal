@@ -1,0 +1,9 @@
+{
+  "name": "facet",
+  "version": "0.2.0-test.1",
+  "description": "Facet: Obsidian Prism's four themes (Obsidian Dark, Daylight Crystal, Warm Charcoal, Warm Alabaster) and horizon glow, ported to the Claude Code desktop app. GPL-3.0-only.",
+  "license": "GPL-3.0-only",
+  "author": { "name": "Facet contributors" },
+  "types": "./types/index.d.ts",
+  "repository": "https://github.com/Aperfish/facet-test"
+}

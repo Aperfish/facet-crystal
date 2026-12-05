@@ -1,0 +1,791 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Facet — a Claude Code desktop port of Obsidian Prism (https://github.com/RMvdesi/obsidian-prism)
+// Copyright (C) 2026 RMvdesi (Prism pointer interactions, idle duets, Clawd and cat pixel rigs, dual-mascot-rig.js)
+// Modified 2026-12-05: load the original companion art only from a local test copy.
+// Modified 2026-12-05: capture gestures in one stationary BesidePrompt Client and render pixel
+// sprites directly as transparent positioned Boxes without an AbovePrompt backing card.
+// Modified 2026-12-05: play Prism's dangle and flat frames on the Client clock.
+// Modified 2026-12-05: draw the original expression glyphs above the moving companion.
+// Modified 2026-12-05: wake the cat with its own 'wake' clip; derive a solo stage from petMode;
+// free the runtimes of unmounted instances; pick bubble ink per color scheme and palette; draw
+// Facet's own Shard and Mochi clips (clean-pixels.js) for petMode 'duo'; add Prism's spark,
+// note, vein and sweat bubbles.
+// Modified 2026-12-05: Clawd's thinking pose tilts -9 degrees about Prism's pivot, as the
+// rig turns it (dual-mascot-rig.js), and the question mark shows only while he thinks.
+
+import type { ClientModule, RenderElement } from 'claude-code'
+
+import type { Pet, PetId, StageFrame } from '../types'
+import { FRAME_MS, isStageDuet, PET_IDS, PetStage } from './pets-stage'
+import type { CatBubble, StageCue, StageProps } from './pets-stage'
+import { PIXEL_CLIPS, PIXEL_PALETTE } from './local-pet-pixels.js'
+import type { CatPixelClip, ClawdPixelClip, PixelClip } from './clean-pixels.js'
+import { PIXEL_CLIPS as CLEAN_CLIPS, PIXEL_PALETTES as CLEAN_PALETTES } from './clean-pixels.js'
+
+export type PetScheme = 'light' | 'dark'
+export type PetPalette = 'obsidian' | 'warm'
+
+export type PetTouchProps = StageProps & {
+  petMode: Pet
+  clawdBase: 'rest' | 'thinking' | 'typing' | 'compacting' | 'angry'
+  catBase: 'rest' | 'asleep'
+  clawdLead: string | null
+  catLead: string | null
+  clawdNonce: number
+  catNonce: number
+  clawdMirror?: boolean
+  catMirror?: boolean
+  activityNonce?: number
+  /** The look's resolved scheme; bubble ink and Shard/Mochi colors deepen on 'light'. Default 'dark'. */
+  scheme?: PetScheme
+  /** The look's palette; tints the bubble ink. Default 'obsidian'. */
+  palette?: PetPalette
+}
+
+/** The stage's view of the props: solo unless told otherwise when only Clawd is shown. */
+export function stagePropsOf(p: PetTouchProps): PetTouchProps {
+  return { ...p, solo: p.solo ?? p.petMode === 'clawd' }
+}
+
+/** The clip each companion wakes with: Clawd stretches, the cat has its own wake. */
+export function wakeClip(id: PetId): 'stretch' | 'wake' {
+  return id === 'cat' ? 'wake' : 'stretch'
+}
+
+type ClipTable = Readonly<Record<string, PixelClip>>
+type Library = { clips: { readonly clawd: ClipTable; readonly cat: ClipTable }; palette: readonly string[]; clean: boolean }
+
+/** Use Facet's Shard and Mochi unless a local build supplies the original art. */
+export function libraryFor(petMode: Pet, scheme: PetScheme = 'dark'): Library {
+  if (petMode === 'duo' || PIXEL_CLIPS === null) return { clips: CLEAN_CLIPS, palette: CLEAN_PALETTES[scheme], clean: true }
+  return { clips: PIXEL_CLIPS, palette: PIXEL_PALETTE, clean: false }
+}
+
+const CELL_W = 3 / 8
+const CELL_H = 3 / 20
+
+/** Prism turns Clawd's thinking pose -9 degrees about grid pixel (8, 10) (dual-mascot-rig.js). */
+export const THINK_TILT_DEG = -9
+const PIVOT = { x: 8, y: 10 }
+
+/**
+ * A sprite's rects turned by `deg` about Prism's pivot, as one-pixel squares at the turned
+ * centres. A cell draws in whole boxes and never turns, so each grid pixel moves instead,
+ * a touch oversized so the turned body shows no seams.
+ */
+export function tiltRects(
+  rects: readonly (readonly [number, number, number, number, number])[],
+  deg: number,
+): [number, number, number, number, number][] {
+  if (deg === 0) return rects.map(r => [...r] as [number, number, number, number, number])
+  const a = (deg * Math.PI) / 180
+  const cos = Math.cos(a)
+  const sin = Math.sin(a)
+  const out: [number, number, number, number, number][] = []
+  for (const [rx, ry, rw, rh, c] of rects) {
+    for (let y = ry; y < ry + rh; y++) {
+      for (let x = rx; x < rx + rw; x++) {
+        const dx = x + 0.5 - PIVOT.x
+        const dy = y + 0.5 - PIVOT.y
+        out.push([PIVOT.x + dx * cos - dy * sin - 0.5, PIVOT.y + dx * sin + dy * cos - 0.5, 1, 1, c])
+      }
+    }
+  }
+
+  return out
+}
+const LOOK_AT_MS = 25_000
+const CAT_AWAKE_MS = 20_000
+const CLAWD_YAWN_MS = 1300
+const CAT_SETTLE_MS = 2000
+
+const LEAD_MS: Record<string, number> = {
+  happy: 2000,
+  error: 1500,
+  toolError: 950,
+  worry: 1500,
+  salute: 900,
+  wow: 950,
+  gaze: 850,
+  tilt: 1100,
+  typeWrite: 1200,
+  codeCopied: 850,
+  yawn: 1300,
+  stretch: 1100,
+  poke: 1100,
+  hop: 700,
+  tickle: 950,
+  wake: 1100,
+  settle: 2000,
+  feedDonut: 2200,
+  feedCoffee: 2200,
+  land: 260,
+  stack: 950,
+  chatGreet: 2400,
+  lookNod: 2000,
+  readAlong: 1600,
+  catRub: 1600,
+  slashPlan: 2600,
+  slashGoal: 2600,
+  slashBoost: 2600,
+  slashTeam: 2800,
+  slashBrowser: 2600,
+  slashCompact: 2800,
+  slashSchedule: 2600,
+  slashGrill: 2600,
+  slashLearnBulb: 2600,
+  slashLearnBook: 2600,
+}
+
+const STAGE_ART: Record<string, { clawd: ClawdPixelClip; cat: CatPixelClip }> = {
+  happy: { clawd: 'happyHeart', cat: 'happy' },
+  error: { clawd: 'worry', cat: 'worry' },
+  toolError: { clawd: 'wow', cat: 'idle' },
+  typeWrite: { clawd: 'typing', cat: 'idle' },
+  codeCopied: { clawd: 'typing', cat: 'idle' },
+  tilt: { clawd: 'thinking', cat: 'tilt' },
+  feedDonut: { clawd: 'poke', cat: 'poke' },
+  feedCoffee: { clawd: 'poke', cat: 'poke' },
+  stack: { clawd: 'poke', cat: 'poke' },
+  chatGreet: { clawd: 'look', cat: 'look' },
+  lookNod: { clawd: 'look', cat: 'look' },
+  readAlong: { clawd: 'look', cat: 'look' },
+  catRub: { clawd: 'look', cat: 'look' },
+}
+
+const PROP_COLORS: Record<string, string> = {
+  p: '#dc829b',
+  y: '#fed77f',
+  w: '#fff2dd',
+  n: '#86533d',
+  D: '#e7dad1',
+  m: '#b7a39c',
+  s: '#ab7c57',
+}
+
+type ActiveLead = { kind: string; startedAt: number; ms: number; mirror: boolean }
+
+export type BubbleKind = CatBubble | 'sleep' | 'spark' | 'note' | 'vein' | 'sweat'
+/** A glyph pixel's tone: k ink, r red, y gold, B water, b water light. */
+type Tone = 'k' | 'r' | 'y' | 'B' | 'b'
+type Glyph = { x: number; y: number; width: number; height: number; pixels: readonly [number, number, Tone][] }
+export type Tones = Record<Tone, string>
+
+function glyph(x: number, y: number, rows: readonly string[]): Glyph {
+  const pixels: [number, number, Tone][] = []
+  rows.forEach((row, dy) => [...row].forEach((pixel, dx) => {
+    if (pixel !== '.') pixels.push([dx, dy, pixel as Tone])
+  }))
+  return { x, y, width: rows[0]!.length, height: rows.length, pixels }
+}
+
+// Prism's symbol colors as baked into prism-pixels.js, and which tone each one is.
+const PRISM_INK = { clawd: '#9c958c', cat: '#a89fc4' } as const
+const PRISM_SYMBOL_TONE: Record<string, Tone> = {
+  '#9c958c': 'k', '#a89fc4': 'k', '#cc4f45': 'r', '#e8b64a': 'y', '#5b8fb9': 'B', '#6a8fd6': 'B', '#cfe3ee': 'b',
+}
+const SWEAT_COLORS: ReadonlySet<string> = new Set(['#5b8fb9', '#6a8fd6', '#cfe3ee'])
+
+const INK: Record<PetScheme, Record<PetPalette, Record<PetId, string>>> = {
+  dark: { obsidian: { ...PRISM_INK }, warm: { clawd: '#b3a898', cat: '#b4a9d6' } },
+  light: { obsidian: { clawd: '#4a4f5e', cat: '#5b4b9a' }, warm: { clawd: '#5c4a3a', cat: '#5e4a8e' } },
+}
+/** Shard's ink: a cool blue that reads on both glass tones. */
+const SHARD_INK: Record<PetScheme, string> = { dark: '#8fb4e8', light: '#2f5597' }
+const ACCENTS: Record<PetScheme, Omit<Tones, 'k'>> = {
+  dark: { r: '#cc4f45', y: '#e8b64a', B: '#5b8fb9', b: '#cfe3ee' },
+  light: { r: '#b8322a', y: '#a26f0c', B: '#2f6ea3', b: '#8dbfe4' },
+}
+
+/** Bubble colors for one companion: deeper on light schemes, warmer ink on the warm palette. */
+export function tonesFor(id: PetId, scheme: PetScheme = 'dark', palette: PetPalette = 'obsidian', clean = false): Tones {
+  const k = clean && id === 'clawd' ? SHARD_INK[scheme] : INK[scheme][palette][id]
+  return { k, ...ACCENTS[scheme] }
+}
+
+// Original Prism SYMS from dual-mascot-rig.js, in sprite coordinates.
+const HEART = glyph(5, -7, ['.r.r.', 'rrrrr', '.rrr.', '..r..'])
+const BANG = glyph(6, -8, ['.r.', '.r.', '.r.', '...', '.r.'])
+const QUESTION = glyph(5, -9, ['.kkk.', 'k...k', '...k.', '..k..', '.....', '..k..'])
+const Z1 = glyph(10, -6, ['kkkk', '..k.', '.k..', 'kkkk'])
+const Z2 = glyph(12, -9, ['kkk', '.k.', 'kkk'])
+// Prism's spark, vein, note and sweat (dual-mascot-rig.js SYMS), at the same sprite offsets.
+const SPARK = glyph(5, -8, ['..y..', '..y..', 'yyyyy', '..y..', '..y..'])
+const VEIN = glyph(5, -7, ['.r.r.', 'rr.rr', '.....', 'rr.rr', '.r.r.'])
+const NOTE = glyph(5, -8, ['..kk.', '..k.k', '..k..', 'kkk..', 'kk...'])
+const SWEAT = glyph(13, -4, ['.B.', 'BbB', 'BbB', '.B.'])
+const DOZE = [
+  { ...Z2, x: 12, y: -3 },
+  { ...Z1, x: 13, y: -7 },
+  glyph(14, -12, ['kkkkk', '...k.', '..k..', '.k...', 'kkkkk']),
+] as const
+
+const SYMBOL_GLYPHS: Record<Exclude<BubbleKind, 'sleep'>, Glyph> = {
+  heart: HEART, bang: BANG, question: QUESTION, spark: SPARK, note: NOTE, vein: VEIN, sweat: SWEAT,
+}
+
+/** The symbol Prism raises with a lead, where it fits this companion. */
+export function leadSymbol(id: PetId, kind: string): Exclude<BubbleKind, 'sleep'> | null {
+  switch (kind) {
+    case 'happy': case 'hop': case 'salute': return 'spark'
+    case 'worry': case 'error': return 'sweat'
+    case 'angry': return 'vein'
+    case 'tickle': return 'note'
+    case 'readAlong': return id === 'clawd' ? 'note' : null
+    case 'chatGreet': return id === 'clawd' ? 'note' : 'heart'
+    case 'happyHeart': case 'poke': return id === 'clawd' ? 'heart' : null
+    case 'wow': return id === 'clawd' ? 'bang' : null
+    default: return null
+  }
+}
+
+function bubbleFor(
+  id: PetId, pose: string, base: string, active: ActiveLead | null, stage: PetStage, now: number, reduced: boolean,
+): { kind: BubbleKind; glyph: Glyph } | null {
+  const current = active && now - active.startedAt < active.ms ? active.kind : null
+  const symbol = (kind: Exclude<BubbleKind, 'sleep'>) => ({ kind, glyph: SYMBOL_GLYPHS[kind] })
+  if (id === 'cat') {
+    const gesture = stage.catBubble()
+    if (gesture !== null) return symbol(gesture)
+    const lead = current !== null ? leadSymbol(id, current) : null
+    if (lead !== null) return symbol(lead)
+    if (base !== 'asleep' || (pose !== 'loaf' && pose !== 'sleeping')) return null
+    return { kind: 'sleep', glyph: reduced || Math.floor(now / 400) % 2 === 0 ? Z1 : Z2 }
+  }
+
+  if (current === 'toolError') return symbol('bang')
+  // The question mark is thinking's alone: not a tilt to a question, not a lead over the work.
+  if (base === 'thinking' && pose === 'thinking') return symbol('question')
+  const lead = current !== null ? leadSymbol(id, current) : null
+  if (lead !== null) return symbol(lead)
+  if (base === 'angry') return symbol('vein')
+  if (pose !== 'sleeping') return null
+  // Prism's doze cycle raises three Zs for 400 ms each, then rests for 600 ms.
+  const frame = reduced ? DOZE[1] : DOZE[Math.floor((now % 1800) / 400)]
+  return frame ? { kind: 'sleep', glyph: frame } : null
+}
+
+/** Some legacy body clips already contain symbol pixels above the head. */
+function isBakedSymbol(id: PetId, clip: string, y: number, color: string, hasBubble: boolean): boolean {
+  if (hasBubble && y < 0 && (clip === 'worry' || clip === 'error') && SWEAT_COLORS.has(color)) return true
+  if (y >= -2) return false
+  const ink = PRISM_INK[id]
+  if (clip === 'thinking' || clip === 'sleeping' || clip === 'loaf' || (id === 'cat' && clip === 'settle')) {
+    return color === ink
+  }
+  if (!hasBubble) return false
+  if (clip === 'poke' || clip === 'wow' || clip === 'happyHeart' || clip === 'angry' || (id === 'cat' && clip === 'look')) {
+    return color === '#cc4f45'
+  }
+  if (clip === 'hop' || clip === 'happy' || clip === 'salute') return color === '#e8b64a'
+  return (clip === 'tickle' || clip === 'look') && color === ink
+}
+
+/** A symbol Prism baked into a body clip, recolored for the scheme; other pixels keep their color. */
+function inked(clip: string, y: number, color: string, tones: Tones): string {
+  if (y >= 0 || clip.startsWith('slash')) return color
+  const tone = PRISM_SYMBOL_TONE[color]
+  return tone === undefined ? color : tones[tone]
+}
+
+function parsePropRows(rows: readonly string[], ox: number, oy: number): [number, number, string][] {
+  const out: [number, number, string][] = []
+  for (let r = 0; r < rows.length; r++) {
+    const line = rows[r] ?? ''
+    for (let c = 0; c < line.length; c++) {
+      const ch = line[c]
+      if (ch !== undefined && ch !== '.' && PROP_COLORS[ch] !== undefined) {
+        out.push([ox + c, oy + r, PROP_COLORS[ch]])
+      }
+    }
+  }
+  return out
+}
+
+const DONUT_WHOLE = parsePropRows(['.ppp.', 'pywpp', 'pp.pn', 'nnnnn', '.nnn.'], 10, 4)
+const DONUT_BITE = parsePropRows(['.pp..', 'pyw..', 'pp.pn', 'nnnnn', '.nnn.'], 10, 4)
+const COFFEE_CUP = parsePropRows(['DDDDD.', 'DnnnDD', 'DnnnD.', '.DDD..'], 9, 5)
+const STEAM_A = parsePropRows(['.m..m.', 'm..m..'], 9, 3)
+const STEAM_B = parsePropRows(['m..m..', '.m..m.'], 9, 3)
+const BOOK_PROP = parsePropRows(['ww.s.ww', 'wnnsnnw', 'sssssss', '.ss.ss.'], 4, 6)
+
+function frameAt(clip: PixelClip, elapsedMs: number): number {
+  if (clip.frames.length <= 1) return 0
+  let t = ((elapsedMs % clip.ms) + clip.ms) % clip.ms
+  for (let i = 0; i < clip.frames.length; i++) {
+    const f = clip.frames[i]
+    if (f !== undefined && t < f.ms) return i
+    t -= f?.ms ?? 0
+  }
+  return clip.frames.length - 1
+}
+
+function hopLiftPx(elapsedMs: number, totalMs: number): number {
+  const p = elapsedMs / Math.max(1, totalMs)
+  if (p < 0.29) return 0
+  if (p < 0.43) return 2
+  if (p < 0.57) return 4
+  if (p < 0.71) return 2
+  return 0
+}
+
+function wakeLead(id: PetId, now: number): ActiveLead {
+  const kind = wakeClip(id)
+  return { kind, startedAt: now, ms: LEAD_MS[kind] ?? 1100, mirror: false }
+}
+
+function resolveActorPose(
+  id: PetId,
+  base: string,
+  active: ActiveLead | null,
+  now: number,
+  lastActivityAt: number,
+  dozing: boolean,
+  dozeStartedAt: number,
+  catAwakeUntil: number,
+  dozeMs: number,
+  moving: boolean,
+  motionReduced: boolean,
+  clips: Library['clips'],
+): { clipName: string; clipElapsed: number; propKey: string; liftPx: number; mirror: boolean } {
+  if (moving) {
+    return { clipName: 'dangle', clipElapsed: now, propKey: '', liftPx: 0, mirror: false }
+  }
+  if (active !== null && now - active.startedAt < active.ms) {
+    const elapsed = now - active.startedAt
+    if (active.kind === 'land') {
+      const clipName = elapsed < (clips[id].flat?.ms ?? 100) ? 'flat' : 'idle'
+      return { clipName, clipElapsed: elapsed, propKey: '', liftPx: 0, mirror: false }
+    }
+    const mapped = STAGE_ART[active.kind]?.[id] ?? active.kind
+    const liftPx =
+      active.kind === 'hop' || active.kind === 'happy' || active.kind === 'slashBoost'
+        ? hopLiftPx(elapsed, active.ms)
+        : active.kind === 'codeCopied' && elapsed < 180
+          ? -1
+          : 0
+    let propKey = ''
+    if (active.kind === 'feedDonut') {
+      propKey = elapsed < active.ms * 0.29 ? 'donut0' : elapsed < active.ms * 0.5 ? 'donut1' : ''
+    } else if (active.kind === 'feedCoffee') {
+      propKey = elapsed % 600 < 300 ? 'coffee0' : 'coffee1'
+    } else if (active.kind === 'readAlong') {
+      propKey = 'book'
+    }
+    const mirror = active.mirror && (active.kind === 'lookNod' || active.kind === 'catRub' || active.kind === 'slashCompact')
+    return { clipName: mapped, clipElapsed: elapsed, propKey, liftPx, mirror }
+  }
+
+  const idleElapsed = Math.max(0, now - lastActivityAt)
+  if (id === 'clawd') {
+    if (base !== 'rest') {
+      return { clipName: base, clipElapsed: now, propKey: '', liftPx: 0, mirror: false }
+    }
+    if (dozing) {
+      return { clipName: 'sleeping', clipElapsed: Math.max(0, now - dozeStartedAt), propKey: '', liftPx: 0, mirror: false }
+    }
+    if (!motionReduced && dozeMs > CLAWD_YAWN_MS && idleElapsed >= dozeMs - CLAWD_YAWN_MS) {
+      return { clipName: 'yawn', clipElapsed: idleElapsed - (dozeMs - CLAWD_YAWN_MS), propKey: '', liftPx: 0, mirror: false }
+    }
+    const lookEnd = LOOK_AT_MS + (clips.clawd.look?.ms ?? 0)
+    if (idleElapsed >= LOOK_AT_MS && idleElapsed < lookEnd) {
+      return { clipName: 'look', clipElapsed: idleElapsed - LOOK_AT_MS, propKey: '', liftPx: 0, mirror: false }
+    }
+    return { clipName: 'idle', clipElapsed: idleElapsed, propKey: '', liftPx: 0, mirror: false }
+  }
+
+  // Cat: curls up while Clawd works (unless recently tapped/fed), otherwise stays alert until true doze.
+  if (base === 'asleep') {
+    if (now < catAwakeUntil) {
+      return { clipName: 'idle', clipElapsed: now, propKey: '', liftPx: 0, mirror: false }
+    }
+    return { clipName: 'loaf', clipElapsed: now, propKey: '', liftPx: 0, mirror: false }
+  }
+  if (dozing) {
+    return { clipName: 'sleeping', clipElapsed: Math.max(0, now - dozeStartedAt), propKey: '', liftPx: 0, mirror: false }
+  }
+  if (!motionReduced && dozeMs > CAT_SETTLE_MS && idleElapsed >= dozeMs - CAT_SETTLE_MS) {
+    return { clipName: 'settle', clipElapsed: idleElapsed - (dozeMs - CAT_SETTLE_MS), propKey: '', liftPx: 0, mirror: false }
+  }
+  const lookEnd = LOOK_AT_MS + (clips.cat.look?.ms ?? 0)
+  if (idleElapsed >= LOOK_AT_MS && idleElapsed < lookEnd) {
+    return { clipName: 'look', clipElapsed: idleElapsed - LOOK_AT_MS, propKey: '', liftPx: 0, mirror: false }
+  }
+  return { clipName: 'idle', clipElapsed: idleElapsed, propKey: '', liftPx: 0, mirror: false }
+}
+
+type LocalRuntime = {
+  stage: PetStage
+  now: number
+  latest: PetTouchProps
+  lastActivityAt: number
+  dozing: boolean
+  dozeStartedAt: number
+  catAwakeUntil: number
+  lastPointerActAt: number
+  lastActivityNonce: number
+  wasFocused: boolean
+  lastBase: Record<PetId, string>
+  lastNonce: Record<PetId, number>
+  leads: Record<PetId, ActiveLead | null>
+  lastPaintKey: string
+  /** Host time of the last tick or render: an unmounted instance stops touching it. */
+  seenAt: number
+  syncProps: (p: PetTouchProps, now: number) => void
+  paint: (frame: StageFrame, now: number, props: PetTouchProps) => { key: string }
+}
+
+type ClientState = { id: number; tick: number }
+
+let nextInstanceId = 1
+const runtimes = new Map<number, LocalRuntime>()
+/** No surface hook reports an unmount, so drop runtimes whose clock stopped, and cap the rest. */
+export const MAX_PET_RUNTIMES = 4
+const STALE_RUNTIME_MS = 5000
+
+function pruneRuntimes(time: number) {
+  for (const [key, runtime] of runtimes) {
+    if (time - runtime.seenAt > STALE_RUNTIME_MS) runtimes.delete(key)
+  }
+  while (runtimes.size >= MAX_PET_RUNTIMES) {
+    const oldest = runtimes.keys().next().value
+    if (oldest === undefined) break
+    runtimes.delete(oldest)
+  }
+}
+
+/** How many instance runtimes are held (for tests). */
+export function petRuntimeCount(): number {
+  return runtimes.size
+}
+
+function propPixels(propKey: string): [number, number, string][] {
+  if (propKey === 'donut0') return DONUT_WHOLE
+  if (propKey === 'donut1') return DONUT_BITE
+  if (propKey === 'coffee0') return [...COFFEE_CUP, ...STEAM_A]
+  if (propKey === 'coffee1') return [...COFFEE_CUP, ...STEAM_B]
+  if (propKey === 'book') return BOOK_PROP
+  return []
+}
+
+const PetTouch: ClientModule<PetTouchProps, ClientState> = (props, surface) => {
+  const { Box } = surface.elements
+
+  let rt = surface.state !== undefined ? runtimes.get(surface.state.id) : undefined
+
+  if (rt === undefined) {
+    pruneRuntimes(Date.now())
+    const id = nextInstanceId++
+    const stage = new PetStage(stagePropsOf(props))
+    const leads: Record<PetId, ActiveLead | null> = { cat: null, clawd: null }
+    const lastBase: Record<PetId, string> = { cat: props.catBase, clawd: props.clawdBase }
+    const lastNonce: Record<PetId, number> = { cat: -1, clawd: -1 }
+
+    const runtime: LocalRuntime = {
+      stage,
+      now: 0,
+      latest: props,
+      lastActivityAt: 0,
+      dozing: false,
+      dozeStartedAt: 0,
+      catAwakeUntil: 0,
+      lastPointerActAt: -1000,
+      lastActivityNonce: props.activityNonce ?? -1,
+      wasFocused: surface.isWindowFocused,
+      lastBase,
+      lastNonce,
+      leads,
+      lastPaintKey: '',
+      seenAt: Date.now(),
+      syncProps: () => undefined,
+      paint: () => ({ key: '' }),
+    }
+
+    const markActivity = (now: number, wakeWithStretch = true, p = runtime.latest) => {
+      runtime.lastActivityAt = now
+      if (!runtime.dozing) return
+      runtime.dozing = false
+      if (wakeWithStretch && !surface.isMotionReduced) {
+        if (p.clawdBase === 'rest') leads.clawd = wakeLead('clawd', now)
+        if (p.catBase === 'rest') leads.cat = wakeLead('cat', now)
+      }
+    }
+
+    const syncProps = (p: PetTouchProps, now: number) => {
+      runtime.latest = p
+      stage.configure(stagePropsOf(p))
+      const baseChanged = p.clawdBase !== lastBase.clawd || p.catBase !== lastBase.cat
+      if (p.clawdBase !== lastBase.clawd) lastBase.clawd = p.clawdBase
+      if (p.catBase !== lastBase.cat) lastBase.cat = p.catBase
+      if (baseChanged || p.busy || p.clawdBase !== 'rest' || p.catBase !== 'rest') {
+        markActivity(now, false, p)
+      }
+
+      const wasDozing = runtime.dozing
+      let clawdCued = false
+      let catCued = false
+      if (p.clawdNonce !== lastNonce.clawd) {
+        lastNonce.clawd = p.clawdNonce
+        if (p.clawdLead !== null) {
+          clawdCued = true
+          const cur = leads.clawd
+          if (!(cur !== null && cur.kind === p.clawdLead && now - cur.startedAt <= 250)) {
+            leads.clawd = { kind: p.clawdLead, startedAt: now, ms: LEAD_MS[p.clawdLead] ?? 1100, mirror: p.clawdMirror === true }
+          }
+          markActivity(now, false, p)
+        }
+      }
+      if (p.catNonce !== lastNonce.cat) {
+        lastNonce.cat = p.catNonce
+        if (p.catLead !== null) {
+          catCued = true
+          const cur = leads.cat
+          if (!(cur !== null && cur.kind === p.catLead && now - cur.startedAt <= 250)) {
+            leads.cat = { kind: p.catLead, startedAt: now, ms: LEAD_MS[p.catLead] ?? 1100, mirror: p.catMirror === true }
+          }
+          markActivity(now, false, p)
+        }
+      }
+      if (p.activityNonce !== undefined && p.activityNonce !== runtime.lastActivityNonce) {
+        runtime.lastActivityNonce = p.activityNonce
+        runtime.lastActivityAt = now
+        if (wasDozing) {
+          runtime.dozing = false
+          if (!surface.isMotionReduced) {
+            if (!clawdCued && p.clawdBase === 'rest') leads.clawd = wakeLead('clawd', now)
+            if (!catCued && p.catBase === 'rest') leads.cat = wakeLead('cat', now)
+          }
+        }
+      }
+    }
+
+    const computeKey = (frame: StageFrame, now: number, p: PetTouchProps) => {
+      const lib = libraryFor(p.petMode, p.scheme)
+      const parts: string[] = [p.petMode, p.scheme ?? '', p.palette ?? '']
+      for (const petId of PET_IDS) {
+        if (p.petMode === 'clawd' && petId === 'cat') continue
+        const pet = frame[petId]
+        const base = petId === 'cat' ? p.catBase : p.clawdBase
+        const pose = resolveActorPose(
+          petId, base, leads[petId], now, runtime.lastActivityAt,
+          runtime.dozing, runtime.dozeStartedAt, runtime.catAwakeUntil, p.dozeMs, pet.moving, surface.isMotionReduced,
+          lib.clips,
+        )
+        const clip = lib.clips[petId][pose.clipName] ?? lib.clips[petId].idle!
+        const fi = surface.isMotionReduced ? 0 : frameAt(clip, pose.clipElapsed)
+        const bubble = bubbleFor(petId, pose.clipName, base, leads[petId], stage, now, surface.isMotionReduced)
+        parts.push(`${petId}:${pet.x.toFixed(2)},${pet.lift.toFixed(2)}:${pose.clipName}:${fi}:${pose.propKey}:${pose.liftPx}:${pose.mirror ? 1 : 0}:${bubble?.kind ?? ''}:${bubble?.glyph.y ?? ''}`)
+      }
+      return parts.join('|')
+    }
+
+    runtime.syncProps = syncProps
+    runtime.paint = (f, now, p) => ({ key: computeKey(f, now, p) })
+    rt = runtime
+    runtimes.set(id, runtime)
+    /** False once a newer runtime took this instance over: then this one's clock stops. */
+    const holdsInstance = () => {
+      if (runtimes.get(id) === runtime) return true
+      if (surface.state !== undefined && surface.state.id !== id) return false
+      // Pruned while alive (a stalled clock): a running clock proves it, so take the slot back.
+      runtimes.set(id, runtime)
+      return true
+    }
+    syncProps(props, 0)
+    runtime.lastPaintKey = runtime.paint(stage.frame, 0, props).key
+    surface.setState({ id, tick: 0 })
+
+    surface.onPointer(event => {
+      if (!holdsInstance()) return
+      runtime.seenAt = Date.now()
+      const p = runtime.latest
+      syncProps(p, runtime.now)
+      const point = event.fine ?? { x: event.x + 0.5, y: event.y + 0.5 }
+      const time = Date.now()
+      if (event.type === 'move') {
+        if (runtime.dozing || runtime.now - runtime.lastPointerActAt >= 1000) {
+          runtime.lastPointerActAt = runtime.now
+          markActivity(runtime.now, true, p)
+        }
+        stage.move(point, surface.isMotionReduced, time)
+      } else {
+        runtime.lastPointerActAt = runtime.now
+        markActivity(runtime.now, true, p)
+        if (event.type === 'down') {
+          if (p.petMode === 'clawd' && stage.hit(point) !== 'clawd') return
+          if (stage.hit(point) === 'cat') runtime.catAwakeUntil = runtime.now + CAT_AWAKE_MS
+          if (event.button === 'right' || (event.button === 'left' && event.shift)) stage.feed(point, 'feedDonut')
+          else if (event.button === 'left' && event.alt) stage.feed(point, 'feedCoffee')
+          else if (event.button === 'left') stage.press(point, time)
+        } else if (event.type === 'up') {
+          if (event.button === 'left') stage.release(point, surface.isMotionReduced, time)
+        }
+      }
+      const nextKey = runtime.paint(stage.frame, runtime.now, p).key
+      if (nextKey !== runtime.lastPaintKey) {
+        runtime.lastPaintKey = nextKey
+        surface.setState({ id, tick: (surface.state?.tick ?? 0) + 1 })
+      }
+    })
+
+    const stopClock = surface.every(FRAME_MS, () => {
+      if (!holdsInstance()) {
+        stopClock()
+        return
+      }
+      runtime.seenAt = Date.now()
+      const p = runtime.latest
+      runtime.now += FRAME_MS
+      syncProps(p, runtime.now)
+      if (!runtime.wasFocused && surface.isWindowFocused) {
+        markActivity(runtime.now, true, p)
+      }
+      runtime.wasFocused = surface.isWindowFocused
+
+      const { frame, cues } = stage.step(surface.isWindowFocused, surface.isMotionReduced)
+      for (const petId of PET_IDS) {
+        const cue = cues[petId]
+        if (!cue) continue
+        if (cue.kind === 'resumeIdle') {
+          runtime.leads[petId] = null
+        } else {
+          runtime.leads[petId] = {
+            kind: cue.kind,
+            startedAt: runtime.now,
+            ms: LEAD_MS[cue.kind] ?? 1100,
+            mirror: cue.mirror,
+          }
+          if (!isStageDuet(cue.kind)) {
+            markActivity(runtime.now, false, p)
+          }
+          if (cue.kind === 'poke' && petId === 'cat' && p.catBase === 'asleep') {
+            runtime.catAwakeUntil = runtime.now + CAT_AWAKE_MS
+          }
+        }
+      }
+
+      const canDoze =
+        !p.busy &&
+        p.clawdBase === 'rest' &&
+        p.catBase === 'rest' &&
+        !stage.frame.clawd.moving &&
+        !stage.frame.cat.moving &&
+        stage.frame.rider === null
+      if (!canDoze) {
+        markActivity(runtime.now, false, p)
+      } else if (!runtime.dozing && runtime.now - runtime.lastActivityAt >= p.dozeMs) {
+        runtime.dozing = true
+        runtime.dozeStartedAt = runtime.now
+      }
+
+      // The impact pose has already started locally; keep idle duets local so they never replay on remount.
+      const postCue = (cue: StageCue | undefined) =>
+        cue && cue.kind !== 'land' && cue.kind !== 'resumeIdle' && !isStageDuet(cue.kind) ? cue : null
+      const cat = postCue(cues.cat)
+      const clawd = postCue(cues.clawd)
+      if (frame || cat || clawd) surface.post({ type: 'stage', frame, cues: { cat, clawd } })
+      const nextKey = runtime.paint(stage.frame, runtime.now, p).key
+      if (nextKey !== runtime.lastPaintKey) {
+        runtime.lastPaintKey = nextKey
+        surface.setState({ id, tick: (surface.state?.tick ?? 0) + 1 })
+      }
+    })
+  } else {
+    rt.seenAt = Date.now()
+    rt.syncProps(props, rt.now)
+  }
+
+  const frame = rt.stage.frame
+  const lib = libraryFor(props.petMode, props.scheme)
+  const children: RenderElement[] = []
+  const order: readonly PetId[] = frame.rider === 'cat' ? ['clawd', 'cat'] : PET_IDS
+
+  for (const id of order) {
+    if (props.petMode === 'clawd' && id === 'cat') continue
+    const pet = frame[id]
+    const originX = pet.x - 8 * CELL_W
+    const originY = frame.rows - pet.lift - 10 * CELL_H
+
+    const base = id === 'cat' ? props.catBase : props.clawdBase
+    const pose = resolveActorPose(
+      id, base, rt.leads[id], rt.now, rt.lastActivityAt,
+      rt.dozing, rt.dozeStartedAt, rt.catAwakeUntil, props.dozeMs, pet.moving, surface.isMotionReduced,
+      lib.clips,
+    )
+    const clip = lib.clips[id][pose.clipName] ?? lib.clips[id].idle!
+    const fi = surface.isMotionReduced ? 0 : frameAt(clip, pose.clipElapsed)
+    const sprite = clip.frames[fi] ?? clip.frames[0]
+    const yShift = pose.liftPx * (CELL_H / 3)
+    // Clawd thinks with his head tilted, as Prism draws him; the clip itself is upright.
+    const tilted = id === 'clawd' && pose.clipName === 'thinking' && !pose.mirror
+    const rects = tilted ? tiltRects(sprite?.rects ?? [], THINK_TILT_DEG) : (sprite?.rects ?? [])
+    const grow = tilted ? 0.12 : 0
+    const bubble = bubbleFor(id, pose.clipName, base, rt.leads[id], rt.stage, rt.now, surface.isMotionReduced)
+    const tones = tonesFor(id, props.scheme, props.palette, lib.clean)
+
+    for (let i = 0; i < rects.length; i++) {
+      const [rx, ry, rw, rh, cidx] = rects[i]!
+      const raw = lib.palette[cidx]
+      if (raw === undefined || (!lib.clean && isBakedSymbol(id, pose.clipName, ry, raw, bubble !== null))) continue
+      const color = lib.clean ? raw : inked(pose.clipName, ry, raw, tones)
+      const drawX = pose.mirror ? 16 - (rx + rw) : rx
+      children.push(
+        <Box
+          key={`${id}-${i}`}
+          position="absolute"
+          left={originX + (drawX - grow / 2) * CELL_W}
+          top={originY + (ry - grow / 2) * CELL_H - yShift}
+          width={(rw + grow) * CELL_W}
+          height={(rh + grow) * CELL_H}
+          backgroundColor={color}
+        />,
+      )
+    }
+
+    const propsExtra = propPixels(pose.propKey)
+    for (let i = 0; i < propsExtra.length; i++) {
+      const [px, py, color] = propsExtra[i]!
+      const drawX = pose.mirror ? 16 - (px + 1) : px
+      children.push(
+        <Box
+          key={`${id}-prop-${i}`}
+          position="absolute"
+          left={originX + drawX * CELL_W}
+          top={originY + py * CELL_H - yShift}
+          width={CELL_W}
+          height={CELL_H}
+          backgroundColor={color}
+        />,
+      )
+    }
+    if (bubble) {
+      const { glyph: shape, kind } = bubble
+      // Keep the sign above raised paws and inside the floating stage.
+      const left = Math.max(0, Math.min(originX + shape.x * CELL_W, frame.columns - shape.width * CELL_W))
+      const top = Math.max(0, originY + (shape.y - (pet.moving ? 2 : 0)) * CELL_H - yShift)
+      children.push(
+        <Box
+          key={`${id}-bubble-${kind}`}
+          position="absolute"
+          top={top}
+          left={left}
+          width={shape.width * CELL_W}
+          height={shape.height * CELL_H}
+        >
+          {shape.pixels.map(([x, y, tone], i) => (
+            <Box key={`${id}-bubble-pixel-${i}`} position="absolute" top={y * CELL_H} left={x * CELL_W}
+              width={CELL_W} height={CELL_H} backgroundColor={tones[tone]} />
+          ))}
+        </Box>,
+      )
+    }
+  }
+
+  return (
+    <Box position="relative" width={frame.columns} height={frame.rows}>
+      {children}
+    </Box>
+  )
+}
+
+export default PetTouch

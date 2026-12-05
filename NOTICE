@@ -1,0 +1,303 @@
+Facet — Claude Code desktop port of Obsidian Prism
+==================================================
+
+Facet is a modified, derivative work of Obsidian Prism:
+  - Project: Obsidian Prism
+  - Author:  RMvdesi
+  - Source:  https://github.com/RMvdesi/obsidian-prism
+  - Copyright (C) 2026 RMvdesi
+
+Licensed as a whole under the GNU General Public License v3.0 only
+(GPL-3.0-only), see LICENSE, with the attribution and non-endorsement terms
+of the upstream NOTICE below (GPL-3.0 Section 7).
+
+Modifications (2026-12-04):
+  - 2026-12-05: v0.2.0-test.1 uses Shard and Mochi in the shareable build.
+    The original Prism companion pixels can be loaded from an existing local
+    Facet copy for personal testing. Those assets, the old SVG renderer,
+    and their generators are absent from this distribution.
+  - Ported the four palettes (Obsidian Dark, Daylight Crystal, Warm Charcoal,
+    Warm Alabaster) from style.css to Claude Code desktop design-system colors
+    (hooks/palettes.js).
+  - Redrew the WebGL2 horizon glow and dot ripple field as a pure-vector SVG
+    backdrop with slow CSS motion (hooks/scene.js).
+  - New Claude Code mod entry point and /facet command (hooks/register.tsx).
+  - Composer HUD after Prism's usage-core / 512K vial / prism rim: a telemetry
+    pill (turns, steps, tok/s, tokens, cache hits, context, 5h/weekly quota),
+    a prism rim line and a turning crystal run indicator (hooks/hud.js).
+  - Original pixel companions "Shard" and "Mochi", inspired by Prism's dual
+    mascot rig; new artwork, no copied pixels (hooks/companions.js).
+  - Right-click "/btw" row after Prism's context-menu-btw.js.
+  - TEST BUILD default companions: Prism's own Clawd and purple cat
+    (hooks/prism-clips.js, rendered from Prism's dual-mascot-rig.js by
+    tools/build_prism_pets.cjs). EXCLUDED from distribution: Prism's Clawd is
+    drawn after Anthropic's character ("Aligned to Official Claude Clawd Pixel
+    Grammar"), and its cat reuses Clawd's legs, mouth and eyes. The same art,
+    with Prism's dangle and flat frames, is in hooks/prism-pixels.js as pixel
+    rectangles for the Client. Before any release, remove prism-clips.js and
+    prism-pixels.js and ship a redrawn cat (tools/build_cat_sprites.py)
+    or Shard and Mochi instead.
+  - Companion stage after Prism's, as two companions: Clawd follows the app (thinking
+    with Prism's -9 degree head tilt, typing, compacting, cheer, worry, then idle, a
+    look around at 25 s and sleep at 60 s); the cat keeps its own idle, look and doze
+    and sleeps while Clawd works (hooks/pets.js). A click on either plays Prism's
+    petting or spin hop for that one, four quick clicks its tickle (hooks/pet-touch.tsx).
+  - Prism's telemetry pill (usage-core.js) and context vial redrawn as icon groups
+    (speed, tokens, context, quota) on the left of the desktop prompt footer
+    (hooks/hud-row.tsx, hooks/hud-row-icons.js).
+  - 2026-12-05: Prism's companion placement and rest timing matched, desktop pet
+    gestures repaired (tap, long press, four-tap tickle), Usage and Settings footer
+    actions (hooks/pets.js, hooks/pet-touch.tsx, hooks/hud-row.tsx).
+  - 2026-12-05: Prism's companion stage (dual-mascot-rig.js) on the band above the
+    message box: dragging, a throw with inertia and bounce, stacking and unstacking,
+    feeding a donut or coffee, idle greetings, looking at each other, reading together
+    and nuzzling (hooks/pets-stage.ts, hooks/pets.js). Some poses are approximated
+    from the existing frames.
+  - 2026-12-05: usage and settings panes, settings copy/import as JSON, a prompt-cache
+    countdown and Facet rows in the right-click menu (hooks/panes*.{tsx,js}). Prism's
+    context vial was tried beside the message box and removed.
+  - 2026-12-05: GPU backdrop after Prism's ripple-core.js, conv-aura.js and
+    prism-rim-canvas.js (hooks/backdrop-shader.ts), smoked-glass tints, optional
+    crystal chimes (hooks/sound.js) and fuller message and tool-row styling.
+  - 2026-12-05: tool rows with a crystal status dot and elapsed time, long tool
+    output and long pasted prompts folded (hooks/transcript.tsx).
+  - 2026-12-05: backdrop shader with ping-pong water ripples and a pointer trail, a
+    pointer-following composer rim with prism dispersion, decaying error/done/ask auras
+    (after Prism's ripple-core.js, prism-rim-canvas.js, conv-aura.js, motion-engine.js);
+    /facet rim, aura, blur, fold and toolrows; four-step surfaces and per-scheme styles.
+  - 2026-12-05: usage charts with own main/subagent token books, a widget form, look
+    swatches and controls for every switch in the settings pane (hooks/panes*.{tsx,js}).
+  - 2026-12-05: tool rows top-aligned, long Read/Grep/MCP output folded, a copy button
+    on folded code blocks; fold and tool-row extras follow their switches.
+  - 2026-12-05: Prism's 80% / 92% warning tiers on the footer's context and quota figures,
+    told as text marks since the status line is plain text (hooks/hud-row.tsx).
+  - 2026-12-05: pets drawn in one BesidePrompt Client that follows the pointer every frame:
+    dangle frames while held, flat frames on landing (hooks/pet-touch.tsx, pets-stage.ts).
+  - 2026-12-05: Prism's expression glyphs (?, !, Z, heart) as pixel bubbles over each
+    companion, moving with it: Clawd's from the app (thinking or asking, a failed tool call,
+    dozing), the cat's from the pointer and its sleep (hooks/pet-touch.tsx, register.tsx).
+  - 2026-12-05: footer figures measured as better status lines do: taken as the engine
+    pushes them (session.measure), tok/s over streamed time with time to first token, the
+    context fill cleared after a compaction, and a pace mark and reset countdown on each
+    quota window (hooks/hud-row.tsx, hud.js, register.tsx, panes.tsx). The methods follow
+    three MIT-licensed projects, read for reference only; no code was copied:
+    CCometixLine, Copyright (c) Haleclipse, https://github.com/Haleclipse/CCometixLine
+    claude-pace, Copyright (c) 2026 Astro-Han, https://github.com/Astro-Han/claude-pace
+    claude-hud, Copyright (c) 2026 Jarrod Watts, https://github.com/jarrodwatts/claude-hud
+  - 2026-12-05: the last look applied is kept in the mod's store and set first when a
+    session starts, so a conversation the desktop app restarts on a switch shows the
+    theme at once; startup settings read together; pet art no longer loaded by the main
+    module (hooks/register.tsx).
+    Refined: the cache read once, the cached theme submitted before parts load and the
+    command registers, a fallback to the settings when the cache cannot be read, and no
+    second set or redraw for the same theme and glow.
+  - 2026-12-05: the footer keeps speed and tokens only, compact, as the status line on the
+    row of the model and effort; context and quota stay in the usage pane (hooks/hud-row.tsx).
+  - 2026-12-05: Prism's awaiting-decision glow (conv-aura.js) and Clawd's tilt on every wait
+    on the person, a tool's permission prompt included (session.state, hooks/register.tsx).
+  - 2026-12-05, third round:
+    - pets: Facet's own Shard and Mochi as pixel clips (hooks/clean-pixels.js, generated by
+      tools/build_clean_pixels.py, no Prism or Clawd pixels), scheme-aware bubble ink,
+      Prism's spark, note, vein and sweat bubbles, a solo stage for Clawd-only mode, the
+      cat's wake pose, and the Client runtimes freed (hooks/pet-touch.tsx, pets-stage.ts);
+    - backdrop: the pointer rim follows the rim tone, aura 0 turns it fully off, linear-light
+      compositing, a filmic roll-off and dither, Prism's added loop stops, the reply-start
+      surge and long-task echo waves (after ripple-core.js), water refraction of the scene,
+      and pinned-scheme fallback scenes (hooks/backdrop-shader.ts, backdrop.js, scene.js);
+    - usage pane: the context breakdown and a compact button, prompt-cache miss causes and
+      re-cache cost, four speed figures, spend limits, palette-following charts and six fixes
+      (hooks/panes*.{tsx,js}); the books now kept by register.tsx's one turn.step hook;
+    - transcript: command-output folding on the fold switch, a breathing running dot, accent
+      hover on fold bars, Glob and WebFetch folding (hooks/transcript*.{tsx,js});
+    - look: /facet accent and /facet corner (after Prism's accentTone and corner presets in
+      style.css), code themes per look, and an optional soft tool cue, /facet sound tool
+      (hooks/palettes.js, sound.js, register.tsx), with controls in the settings pane and in
+      config copy and import (hooks/panes.tsx, panes-config.js).
+  - 2026-12-05: Clawd thinks with Prism's -9 degree head tilt (dual-mascot-rig.js), turned
+    pixel by pixel about its pivot, and shows the question mark only then; while a tool call
+    streams its arguments or runs, he plays the working pose (hooks/pet-touch.tsx, register.tsx).
+  - Prism's long code-block fold (host-workbench-enhancer.js): a reply's fenced block
+    of 48 lines or more gets a fold pill (hooks/transcript.tsx, hooks/transcript-fold.js).
+  - Optional companion "Clawd" pixel crab (hooks/clawd-sprites.js, generated
+    by tools/build_clawd_sprites.py from 0DNANCY/agy-claude-style's
+    crab-assets.js). EXCLUDED from Facet's GPL-3.0 license: Clawd is a
+    character of Anthropic and all rights in it remain with Anthropic, as the
+    crab artwork notice in Nwflower/dsh-claude-style's LICENSE (below) states.
+    That file is for personal use only and must not be distributed with Facet;
+    the original companions Shard and Mochi (/facet pets duo) are the
+    distributable default.
+  - No Antigravity-specific modules (CDP injection, model picker, effort
+    slider, Swarm, i18n, wallpaper) are included.
+
+hooks/make-colors.js and hooks/make-colors.d.ts are a helper generated by
+Claude Code's mod-authoring kit and are not part of Obsidian Prism.
+
+Facet is not an official Obsidian Prism release and is not endorsed by
+RMvdesi. It is not affiliated with or endorsed by Anthropic PBC or Google LLC.
+"Claude", "Claude Code" and the Clawd character are trademarks or
+property of Anthropic PBC; "Antigravity" and
+"Google" are trademarks of Google LLC, named only to describe compatibility.
+
+Upstream notices for the crab companion's source projects
+---------------------------------------------------------
+
+0DNANCY/agy-claude-style (https://github.com/0DNANCY/agy-claude-style):
+
+MIT License
+
+Copyright (c) 2026 0DNANCY
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Nwflower/dsh-claude-style (https://github.com/Nwflower/dsh-claude-style):
+
+MIT License
+
+Copyright (c) 2026 Nwflower
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+Sodium engine notice: the files under `packages/client/src/features/sodium/` and
+`packages/engine/src/sheet-rewrite.ts` are the Sodium rendering engine. They are
+licensed under the PolyForm Shield License 1.0.0, **not** under the MIT license
+above; the terms are in `packages/client/src/features/sodium/LICENSE`. Read,
+change and redistribute them, but not to provide a product competing with this
+plugin. Releases up to and including 0.17.0 were published under the MIT license;
+this license applies to the releases published after it.
+
+Font files notice:
+
+- `packages/assets/src/fonts/anthropic/AnthropicSansWebText.ttf`,
+  `packages/assets/src/fonts/anthropic/AnthropicSerifWebText.ttf` and
+  `packages/assets/src/fonts/anthropic/AnthropicMonoWeb.ttf` are
+  proprietary typefaces of Anthropic, extracted from Anthropic's web products.
+  They are included in this repository for personal use only and are **not**
+  covered by the MIT license above; all rights remain with Anthropic. The npm
+  package does not ship these files.
+
+- `packages/assets/src/fonts/JetBrainsMonoVariable.woff2` and
+  `packages/assets/src/fonts/JetBrainsMonoItalicVariable.woff2` are JetBrains Mono,
+  distributed under the SIL Open Font License
+  (`packages/assets/src/fonts/OFL.txt`; the package carries them under
+  `lib/fonts/`). They may be redistributed with this plugin.
+
+Crab artwork notice: the pixel crab (Clawd) is a character of Anthropic, and
+all rights in it remain with Anthropic. `packages/assets/src/mascot/crab/crab-laptop-body.png`
+and `packages/assets/src/mascot/crab/crab-laptop-ink.png` are frames of Claude Code's own
+animation; the remaining sheets in that directory are drawn by this project
+after that character (by `scripts/art/draw-crab.py`, which carries the drawings).
+These files, and their copies inlined into `lib/client.js`, are **not** covered
+by the MIT license above. This plugin is an unofficial fan work, not affiliated
+with or endorsed by Anthropic.
+
+The upstream NOTICE follows verbatim.
+
+Obsidian Prism (黑曜棱镜) — Optical UI, Motion & Thought Suite for Antigravity
+Copyright (C) 2026 RMvdesi (https://github.com/RMvdesi/obsidian-prism)
+
+================================================================================
+1. PRIMARY LICENSE & DOWNSTREAM DERIVATIVE OBLIGATIONS (GPL-3.0 + Section 7)
+================================================================================
+
+Obsidian Prism as a unified work and all original modules authored for this
+project are licensed under the GNU General Public License v3.0 (GPL-3.0-only).
+See the `LICENSE` file in the root directory for the full license text.
+
+Pursuant to Sections 4, 5, and 7 of the GNU General Public License v3.0, any
+person or entity distributing copies, modified versions, ports, repackaged
+installers, or derivative works based on Obsidian Prism MUST comply with all of
+the following conditions:
+
+  (a) Copyleft / Open-Source Reciprocity (Sections 5 & 6):
+      Any modified or derivative work distributed in source, bundled script, or
+      binary installer form MUST be licensed as a whole at no charge under the
+      GNU General Public License v3.0, with complete corresponding source code
+      made publicly accessible. Closed-source repackaging or proprietary
+      redistribution is strictly prohibited.
+
+  (b) Preservation of Legal & Attribution Notices (Section 7(b)):
+      You MUST retain all copyright notices, this `NOTICE` file, the
+      `THIRD_PARTY_NOTICES.md` file, and visible attribution crediting the
+      original project and author:
+        - Project: Obsidian Prism
+        - Author:  RMvdesi
+        - Source:  https://github.com/RMvdesi/obsidian-prism
+      If the derivative work includes an interactive settings or "About" UI
+      where legal notices or credits are displayed, equivalent attribution to
+      Obsidian Prism (RMvdesi) and its upstream contributors MUST be preserved.
+
+  (c) Prominent Modification Marking & Non-Endorsement (Sections 5(a), 7(c)-(e)):
+      Modified files and derivative distributions MUST carry prominent notices
+      stating that you changed the files and the date of modification. You may
+      NOT use the name "Obsidian Prism" or the author handle "RMvdesi" to
+      endorse or promote derived products or misrepresent modified versions as
+      official releases without prior written permission.
+
+================================================================================
+2. ABSORBED UPSTREAM OPEN-SOURCE COMPONENTS (MIT LICENSE — GPL-3.0 COMPATIBLE)
+================================================================================
+
+Obsidian Prism incorporates and adapts components from the following permissively
+licensed (MIT) open-source projects, whose original copyright and permission
+notices are preserved in full in `THIRD_PARTY_NOTICES.md`:
+
+  - 0DNANCY/agy-claude-style (https://github.com/0DNANCY/agy-claude-style)
+    Copyright (c) 2026 0DNANCY — MIT License (compatible with GPL-3.0-only)
+  - ATtacK030130/antigrative-dashboard v0.9.1 (https://github.com/ATtacK030130/antigrative-dashboard)
+    Copyright (c) 2026 AG Pulse contributors — MIT License (compatible with GPL-3.0-only),
+    absorbed and adapted in `vendor/pulse-dashboard/`
+  - LLYSH-HANNARI/antigravity-Codex-Claude-effort-slider (https://github.com/LLYSH-HANNARI/antigravity-Codex-Claude-effort-slider)
+    Copyright (c) 2026 月上寒 / LLYSH-HANNARI — MIT License (compatible with GPL-3.0-only),
+    absorbed and adapted in `vendor/effort-slider/`
+  - yiheng8023/antigravity-chinese v3.3.63 (https://github.com/yiheng8023/antigravity-chinese)
+    Copyright (c) 2026 Antigravity Chinese Localization Contributors — MIT License (compatible with GPL-3.0-only),
+    dictionary & DOM translation reference re-architected into pure CDP Channel 4 in `vendor/host-i18n/`
+
+Design & interaction inspiration is also gratefully credited to:
+  - Nwflower/dsh-claude-style
+  - Microqian2th/dsh-codex-effort-slider
+  - mobius/dsh-performance-slider
+  - claudenoshujin/claude-web (Mascot Pile & Micro-Ecology Interaction Inspiration)
+  - wp3171216237/dsh-TUI (Deepy DeepSeek pixel whale design & water-spout inspiration, MIT License)
+
+================================================================================
+3. NON-AFFILIATION DISCLAIMER
+================================================================================
+
+Obsidian Prism is an independent open-source project and is not affiliated with
+or endorsed by Google LLC. "Antigravity" and "Google" are trademarks or product
+names of Google LLC, referenced solely to describe compatibility.
