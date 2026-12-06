@@ -9,12 +9,13 @@
 // while a tool call streams.
 // Modified 2026-12-06: verify the bundled companions, fallback SVGs and legacy solo mode.
 // Modified 2026-12-06: waits counted in frames of the 60 fps clock.
+// Modified 2026-12-06: the companions doze after 3 minutes idle (2 in the quiet hours), not 45 s (30 s).
 // Modified 2026-12-06: sizes read from the stage's own cell and row limits; tiles sit on whole
 // CSS px, so a tile is where its pixel is to within half a px.
 // @ts-nocheck: the test stubs answer only the fields the mod reads.
 import { expect, test } from 'claude-code/testing'
 
-import { catSvg, clawdSvg, prismDozeMs } from './pets.js'
+import { catSvg, clawdSvg, DOZE_DAY_MS, DOZE_NIGHT_MS, prismDozeMs } from './pets.js'
 import { FRAME_MS, homeStage, PetStage, STAGE_MAX_ROWS, stageSize } from './pets-stage'
 import { CELL_H, CELL_W } from './pet-touch'
 import { PIXEL_CLIPS } from './clean-pixels.js'
@@ -304,12 +305,13 @@ test('the Client follows the pointer, animates both dangle rigs, then saves each
   }
 })
 
-test('the cat and Clawd use the original daylight and overnight doze thresholds', () => {
-  expect(prismDozeMs(22)).toBe(45_000)
-  expect(prismDozeMs(23)).toBe(30_000)
-  expect(prismDozeMs(4)).toBe(30_000)
-  expect(prismDozeMs(5)).toBe(45_000)
-  expect(clawdSvg('rest')).toContain('animation: sec2 45000ms step-end 0ms 1 forwards')
+test('the companions doze after 3 minutes idle by day and 2 in the quiet hours', () => {
+  expect([DOZE_DAY_MS, DOZE_NIGHT_MS]).toEqual([180_000, 120_000])
+  expect(prismDozeMs(22)).toBe(DOZE_DAY_MS)
+  expect(prismDozeMs(23)).toBe(DOZE_NIGHT_MS)
+  expect(prismDozeMs(4)).toBe(DOZE_NIGHT_MS)
+  expect(prismDozeMs(5)).toBe(DOZE_DAY_MS)
+  expect(clawdSvg('rest')).toContain('animation: sec2 180000ms step-end 0ms 1 forwards')
   expect(clawdSvg('rest', null, 0, 30_000)).toContain('animation: sec2 30000ms step-end 0ms 1 forwards')
   expect(catSvg('rest')).toContain('20.0000% { opacity: 1; } 40.0000% { opacity: 0; }')
   expect(catSvg('asleep', 'poke')).toContain('18900ms step-end 1100ms 1 forwards')
@@ -577,7 +579,8 @@ test('Clawd thinks while the cat sleeps; reduced motion holds the visible Z glyp
 test('Clawd keeps a static doze Z with reduced motion while the resting cat has no bubble', async $ => {
   const ui = await $.ui.mount(BESIDE)
   await ui.setMotionReduced(true)
-  await ui.advance(46_000)
+  // The test clock fires at most 10,000 ticks a call: a few minutes go in quarters.
+  for (let i = 0; i < 4; i++) await ui.advance((DOZE_DAY_MS + 1_000) / 4)
 
   expect(await bubble(ui, 'clawd', 'sleep')).toBeDefined()
   expect(await bubble(ui, 'cat', 'sleep')).toBeUndefined()
@@ -637,13 +640,14 @@ test('user typing resets the doze timer and wakes sleeping companions cleanly', 
   now += 28_000
   await $.prompt.change({ text: 'still active', cursor: 12, origin: { kind: 'insert' } })
 
-  await ui.advance(28_000)
+  // Awake short of either threshold since the typing; asleep past both, by day or night.
+  await ui.advance(DOZE_NIGHT_MS - 2_000)
   expect(await bubble(ui, 'clawd', 'sleep')).toBeUndefined()
 
-  await ui.advance(18_000)
+  await ui.advance(DOZE_DAY_MS - DOZE_NIGHT_MS + 3_000)
   expect(await bubble(ui, 'clawd', 'sleep')).toBeDefined()
 
-  now += 46_000
+  now += DOZE_DAY_MS + 1_000
   await $.prompt.change({ text: 'wake up', cursor: 7, origin: { kind: 'insert' } })
   expect(await bubble(ui, 'clawd', 'sleep')).toBeUndefined()
   await ui.unmount()
@@ -665,7 +669,7 @@ test('stale completion cheers do not replay on remount', async ($, on) => {
   await ui.unmount()
 })
 
-test('thinking Clawd shows the question mark and Prism’s -9 degree tilt; a streaming tool call is work', async ($, on) => {
+test('thinking Clawd holds the final question pose from the first frame; a streaming tool call is work', async ($, on) => {
   turns(on)
   on('clock.now', () => ({ value: 0 }))
   on('turn.step', async function* (_, e) {
@@ -680,10 +684,21 @@ test('thinking Clawd shows the question mark and Prism’s -9 degree tilt; a str
 
   await step.next()
   expect((await stageProps(ui))?.clawdBase).toBe('thinking')
-  expect(await bubble(ui, 'clawd', 'question')).toBeDefined()
-  // Tilted, each grid pixel draws as its own slightly oversized square.
-  const pixel = await ui.find({ type: 'Box', key: 'clawd-0', in: STAGE })
-  expect(Math.abs(pixel.props.width - 1.12 * CELL_W)).toBeLessThan(1 / 8 + 0.001)
+  const question = await bubble(ui, 'clawd', 'question')
+  const pixels = async () => (await ui.findAll({ type: 'Box', in: STAGE }))
+    .filter(({ props }) => props.key?.startsWith('clawd-question-pixel-'))
+    .map(({ props }) => props)
+  const first = await pixels()
+  expect(question).toBeDefined()
+  expect(first.some(p => p.backgroundColor === '#a7a39c')).toBe(true)
+  expect(first.some(p => p.backgroundColor === '#d97757')).toBe(true)
+  expect(clawdSvg('thinking')).toContain('transform="rotate(-3 8 10)"')
+  expect(clawdSvg('thinking')).not.toContain('@keyframes')
+
+  // Both the placement and the drawing hold through the former turn and the old loop.
+  await ui.advance(onFrames(1330))
+  expect((await bubble(ui, 'clawd', 'question'))?.props).toEqual(question.props)
+  expect(await pixels()).toEqual(first)
 
   await step.next()
   expect((await stageProps(ui))?.clawdBase).toBe('typing')

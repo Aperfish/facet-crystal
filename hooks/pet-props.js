@@ -19,3 +19,11 @@ export const PET_PROPS = {
   coffee1: [...CUP, ...pixels(10, 2, ['B.B.', '.B.B', 'B.B.'])],
   book: pixels(4, 6, ['.wwkww.', 'wwckwcw', 'swwkwcs', '.kkkkk.']),
 }
+
+// The neutral question mark for Claude's fixed thinking pose.
+export const CLAWD_QUESTION = {
+  x: 5,
+  y: -9,
+  rows: ['.kkk.', 'k...k', '...k.', '..k..', '.....', '..k..'],
+  colors: { dark: '#a7a39c', light: '#57524b' },
+}

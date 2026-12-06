@@ -9,6 +9,7 @@
 // Modified 2026-12-05: accent, corner and tool-cue controls and their config fields.
 // Modified 2026-12-05: the settings pane's tests moved to settings.test.tsx with its rebuild.
 // Modified 2026-12-06: a theme card names the look without "(auto)".
+// Modified 2026-12-06: the usage pane's header gem is one more chart.
 // @ts-nocheck: the test stubs answer only the fields the mod reads.
 import { expect, test } from 'claude-code/testing'
 
@@ -201,7 +202,7 @@ test('the settings pane shows a swatch for each look and the usage pane its char
 
   const usage = await $.ui.mount({ ...PANE, requestId: 'facet-usage' })
   const alts = (await usage.findAll({ type: 'Svg' })).map(s => s.props.alt)
-  expect(alts.filter(a => a !== '色块')).toEqual(['主对话 token 构成', '缓存命中率 67%', 'tok/s 走势'])
+  expect(alts.filter(a => a !== '色块')).toEqual(['Facet crystal', '主对话 token 构成', '缓存命中率 67%', 'tok/s 走势'])
   expect(alts.filter(a => a === '色块').length).toBe(4)
   expect(await usage.find({ type: 'Text', text: /估算费用 \$1\.23/ })).toBeDefined()
   await usage.unmount()

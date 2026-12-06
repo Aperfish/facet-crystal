@@ -1,22 +1,268 @@
+<div align="center">
+
+<img src=".claude-plugin/icon.png" width="128" alt="Facet crystal icon" />
+
 # Facet crystal
 
-Obsidian Prism's four themes and horizon glow, ported to the Claude Code desktop app as a mod.
+**A crystal theme, a GPU horizon glow and two hand-drawn pixel companions for the Code tab of the Claude desktop app.**
 
-> Facet crystal (plugin id `facet`, command `/facet`) is a derivative of [Obsidian Prism](https://github.com/RMvdesi/obsidian-prism) by **RMvdesi**, licensed GPL-3.0-only.
-> It is not an official Obsidian Prism release and is not affiliated with or endorsed by RMvdesi, Anthropic or Google.
+English
+
+Four crystal looks · GPU glow and water ripples · Faceted glass bubbles · Crystal status rings · Live footer stats · Usage and settings panes · Claude蟹 & Gemini猫 companions · Crystal chimes
+
+[Releases](https://github.com/Aperfish/facet-crystal/releases) · [Issues](https://github.com/Aperfish/facet-crystal/issues) · [NOTICE](./NOTICE) · [License](./LICENSE)
+
+[![Release](https://img.shields.io/github/v/release/Aperfish/facet-crystal?label=Release)](https://github.com/Aperfish/facet-crystal/releases)
+![Version](https://img.shields.io/badge/version-0.3.1-d97757)
+![Platform](https://img.shields.io/badge/platform-Claude%20Desktop%20%C2%B7%20Code%20tab-8c3f27)
+[![License](https://img.shields.io/badge/license-GPL--3.0--only-blue)](./LICENSE)
+[![Attribution](https://img.shields.io/badge/attribution-required%20(NOTICE)-f6bd60)](./NOTICE)
+
+<!-- Demo video: drag the recorded MP4 into this README on GitHub and keep the URL it inserts here. -->
+
+<sub>Facet crystal running in the Code tab: Warm Charcoal, the horizon glow, the footer stats and both companions.</sub>
+
+</div>
+
+> **Non-Affiliation & Trademark Disclaimer**
+>
+> Facet crystal (plugin id `facet`, command `/facet`) is an independent, unofficial mod. It is a derivative of [Obsidian Prism](https://github.com/RMvdesi/obsidian-prism), licensed GPL-3.0-only, and is **not** an official Obsidian Prism release. It is not affiliated with, sponsored by or endorsed by the Obsidian Prism author, Anthropic or Google.
+> "Claude" is a trademark of Anthropic, PBC and "Gemini" is a trademark of Google LLC. The companions' names refer to those products only to say which assistant each one stands for.
 > See [NOTICE](./NOTICE) and [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
 
-## Test release
+> [!IMPORTANT]
+> Facet crystal works **only in the Code tab of the Claude desktop app** (Windows and macOS). It does not support the terminal `claude` CLI, the VS Code or JetBrains extensions, claude.ai on the web, the mobile apps or the desktop app's Chat tab.
 
-Facet is a mod for the **Code** tab in Claude Desktop. The test target is Claude Code **2.1.334**, which Desktop ships separately from any terminal installation. Check the version from `/status` in the Code tab.
+---
 
-1. Download the plugin ZIP from [Releases](https://github.com/Aperfish/facet-test/releases) and extract it into a new `facet` directory under `~/.claude/skills/` for Desktop. On Windows, the manifest should be at `%USERPROFILE%\.claude\skills\facet\.claude-plugin\plugin.json`. For a source checkout, clone into a working directory and use that checkout or copy it into the same skills directory. Keep only one Facet instance enabled.
-2. Start a new local session in the Code tab. Confirm Facet is enabled in `/plugin`, then try `/facet obsidian-dark`, `/facet settings`, and `/facet usage`.
-3. Check the backdrop and glass, the footer and transcript styling, and the two companions above the prompt. In the settings pane, try switching a look, then copying and reimporting the settings.
+## Highlights
 
-For this ZIP installation, open Facet's settings with `/facet settings` in the Code tab. The Desktop path **Settings → Plugins → Facet → Settings** requires a marketplace installation.
+- **Companions redrawn from scratch.** Claude蟹 (a tall terracotta pixel crab) and Gemini猫 (a purple pixel cat) are original pixel art drawn for Facet, frame by frame. No Prism or Clawd pixels are used. They react to every part of a turn, can be petted, fed, thrown and stacked, and keep a day and night routine of their own.
+- **Only two things carried over as-is.** Prism's four color palettes and its crystal status rings are the only parts reused directly. Everything else is new code written for Claude Code's mod API: the backdrop shader, glass surfaces, footer, panes, transcript styling, sounds, the companion stage and the art itself.
+- **Made for the Code tab.** Facet plugs into the desktop app's own theme, backdrop, footer, pane, context-menu and transcript slots, so it stays out of the way of the app's controls.
+- **Fast to switch, easy to turn down.** Every part has its own switch, three one-click presets trade glow for battery, and animation stops when the system's reduced-motion setting is on.
 
-To develop against the cloned folder, run the following from the checkout using Claude Code 2.1.334.
+## Why Facet crystal
+
+[Obsidian Prism](https://github.com/RMvdesi/obsidian-prism) dresses up Antigravity by injecting into its window. The Claude desktop app has no such opening, but its Code tab runs mods: hooks that can draw a backdrop, set the theme colors and add rows, panes and menu entries through a typed API. Facet crystal brings Prism's look and its sense of play to that API. Because almost nothing could be copied across that gap, almost all of it was written again.
+
+| Part | Status in Facet crystal |
+| --- | --- |
+| Four color palettes (Obsidian Dark, Daylight Crystal, Warm Charcoal, Warm Alabaster) | **Reused.** Values taken from Prism's `style.css` and mapped onto the desktop design system's colors. |
+| Crystal status rings (conic orbit ring, waiting dot, check, cross) | **Reused.** Ported from Prism's `style.css` and drawn as SVG on Facet's tool rows. |
+| Companions Claude蟹 and Gemini猫 | **Redrawn.** Original pixel art, generated by `tools/build_facet_pets.py`. |
+| Companion stage, reactions and theater | **Rewritten.** New TypeScript on the desktop band above the message box. The choreography follows Prism's dual-mascot design. |
+| Horizon glow, water ripples, auras, prism rim | **Rewritten.** A new WebGL shader plus a vector SVG fallback. The timing and feel follow Prism's ripple, aura and rim canvases. |
+| Footer stats, usage pane, settings pane | **Rewritten.** New panes and status-line rows built on the app's own components. |
+| Faceted bubbles, tool rows, folding, sounds, wallpaper | **Rewritten.** New vector fills, transcript hooks and audio assets. |
+
+NOTICE lists, file by file, which Facet features follow which parts of Prism's design.
+
+## Visual Overview
+
+### 1. Looks
+
+There are six looks. The two automatic ones follow the system's light or dark setting, and the four pinned ones stay put.
+
+| Look | Command | Dark | Light | Notes |
+| --- | --- | --- | --- | --- |
+| Obsidian (default) | `/facet obsidian` | Obsidian Dark | Daylight Crystal | Cool smoked obsidian with a cobalt and iris glow |
+| Warm | `/facet warm` | Warm Charcoal | Warm Alabaster | Terracotta and amber |
+| Obsidian Dark | `/facet obsidian-dark` | ● | | Pinned dark |
+| Daylight Crystal | `/facet daylight-crystal` | | ● | Pinned light |
+| Warm Charcoal | `/facet warm-charcoal` | ● | | Pinned dark |
+| Warm Alabaster | `/facet warm-alabaster` | | ● | Pinned light |
+
+Each look also sets the surfaces in smoked-glass steps, a matching code theme and the accent. You can tune it further:
+
+- **Accent:** `/facet accent follow|cobalt|iris|amber|mono`
+- **Corners:** `/facet corner sharp|balanced|soft`
+- **Message bubbles:** `/facet bubble classic|prism|aura`. All three are faceted vector bubbles with cut corners, a top highlight, an inner bevel and a sheen. `prism` adds a prism edge and `aura` an accent aura.
+- **Glass:** `/facet glass <10-90>` sets the panels' opacity over the glow, and `/facet blur <0-64>` sets how much the glow blurs behind them.
+
+### 2. Backdrop: horizon glow, ripples and auras
+
+- **GPU horizon glow.** A WebGL2 shader draws the glow behind the conversation, with linear-light blending, a filmic roll-off and dither. Where no shader can run (reduced motion, an older build), a vector SVG scene stands in.
+- **Water ripples.** Clicks ripple the backdrop and the pointer leaves a trail. `/facet ripple off|home|on`: `home`, the default, ripples only on an empty conversation.
+- **Auras that tell you what is happening.** The glow surges when a reply starts, turns amber while Claude waits on you (a permission prompt included), flushes rose on an error, and echoes in jade when a long task finishes. `/facet aura <0-100>` sets its strength, and 0 turns it off.
+- **Prism rim.** A light around the message box follows the pointer with a prism dispersion and shimmers while Claude works. `/facet rim default|warm|cobalt|iris|amber|mono`.
+- **Motion and frame rate.** `/facet motion off|subtle|standard|ultra` and `/facet fps 30|60`.
+- **Your own wallpaper.** Convert a picture to vector SVG with `python -I tools/vectorize_wallpaper.py "<picture>" "<out.svg>"` (Pillow needed), then run `/facet wallpaper "<out.svg>"`. The wallpaper sits under the glow and bends with the ripples. Adjust it with `/facet wallpaper opacity|blur|dim|scrim <n>`, or remove it with `/facet wallpaper off`.
+
+### 3. Companions: Claude蟹 & Gemini猫
+
+Two pixel companions live on the band above the message box. Both were drawn from scratch for Facet. `/facet pets on|off` shows or hides them, and `/facet pets duo|shard` shows both or Claude蟹 alone.
+
+**They follow the turn**
+
+| What Claude is doing | Claude蟹 | Gemini猫 |
+| --- | --- | --- |
+| Thinking | Holds a thinking pose under a question mark | Naps until the work is done |
+| Writing a reply or running a tool | Types away | Naps |
+| Editing a file | Salutes when the edit lands | |
+| A tool fails | Flinches | |
+| Asking you a question or waiting for a permission | Stands up straight, then tilts his head 8° to the left in curiosity | |
+| Turn done | Cheers after a turn of 15 s or more, hops after a short one | Cheers or hops along |
+| Turn failed or stopped | Gets cross or worried | Looks worried |
+| Code copied from a reply | Reacts to the copy | |
+| Effort raised to high or above | A burst of energy | |
+
+**They react to you**
+
+| Do this | They do this |
+| --- | --- |
+| Click | A pat or a spin hop |
+| Click four times quickly | A tickle |
+| Right-click (or Shift+click) | Eats a donut |
+| Alt+click | Drinks a coffee |
+| Drag, swing and let go | Dangles while held, then flies off with inertia and bounces on landing |
+| Drop one on the other | They stack, and the one underneath looks squashed |
+| Type in the message box | Claude蟹 writes along. Ending with `?` (or `？`) makes him tilt his head, `!` (or `！`) startles him |
+
+**They have a life of their own**
+
+- **Slash-command theater.** `/plan`, `/goal`, `/boost`, `/teamwork`, `/swarm`, `/browser`, `/compact`, `/schedule`, `/grill-me` and `/learn` each get a short scene for the pair.
+- **Duets.** When idle they greet each other, nod across the band and read together, or the cat nuzzles the crab.
+- **Daily theater.** Stretches, yawns, waves, spins, snacks and looking around, with yawns and stretches more likely late at night, plus a rare easter egg.
+- **Sleep.** After 3 minutes without activity (2 minutes from 23:00 to 5:00) they yawn and fall asleep with a Z over their heads. Any activity wakes them.
+- **Expression bubbles.** Pixel ?, !, Z, heart, spark, note, vein and sweat bubbles float over each companion and move with it.
+
+### 4. Working indicators and transcript
+
+- **Crystal spinner.** A turning prism crystal replaces the working indicator. `/facet spinner on|off`.
+- **Crystal status rings on tool rows.** Tool rows show running, waiting, done, pending and error rings with elapsed time, top-aligned rows and badges. `/facet toolrows on|off`.
+- **Folding.** Fenced code blocks of 48 lines or more get a fold pill and a copy button. Long tool output (Bash, Read, Grep, Glob, WebFetch, MCP) and long pasted prompts fold too. `/facet fold on|off`.
+
+### 5. Footer stats
+
+A compact row sits on the footer, beside the model and effort, centered under the message box on a wide window:
+
+`· 3轮 12步 · 48 tok/s · 首字 1.2s   · 86.4K · 命中 91%`
+
+It shows turns and steps, output speed over streamed time, time to first token, tokens and the prompt-cache hit rate. The figures are saved with the conversation, so they come back when you reopen it. `/facet hud on|off` hides the row and the rim.
+
+### 6. Usage pane and settings pane
+
+**Usage pane:** `/facet usage`, or right-click → 打开 Facet crystal 用量.
+
+- **Overview tiles:** context fill (amber from 80%, rose from 92%), cache hit rate, speed and quota.
+- **Context:** a breakdown, and a compact button once the context is 70% full.
+- **Tokens and speed:** a token composition chart, a tok/s trend and four speed figures.
+- **Prompt cache:** a countdown to expiry, the causes of misses and the cost of re-caching.
+- **Quota:** the 5-hour and weekly windows, each with a pace mark, a reset countdown and a time-to-limit estimate, plus spend limits.
+- **Subagents:** separate token books for the main conversation and its subagents.
+
+**Settings pane:** `/facet settings`, or the ⚙ button in the usage pane.
+
+- **Tabs:** 外观 (appearance), 工作区 (workspace), 模块 (modules) and 关于 (about), with a control for every switch.
+- **Presets:** 全光学 (full optics), 深度专注 (deep focus) and 静默节能 (quiet power saver).
+- **Copy and import:** copy all settings as JSON, or import them.
+
+### 7. More
+
+- **Right-click "/btw".** Select text, right-click and choose "/btw 追问选中内容" to ask a side question about it without stopping the current task. `/facet menu on|off`.
+- **Crystal chimes.** Soft chimes play when a turn ends, when something fails and when Claude waits on you. `/facet sound on|off`. `/facet sound tool on|off` adds a soft tick as each tool starts.
+- **Works with theme-examples.** Beside Anthropic's official `theme-examples` plugin, pick a backdrop with `/custom-theme <name>` and Facet keeps its colors, bubbles, tool rows, footer and companions on top of it. `/custom-theme off` brings Facet's own glow back.
+- **Opens in the right look.** Facet remembers the last look and sets it first when a session starts, so a restarted conversation doesn't flash the default theme.
+
+<details>
+<summary><b>Technical details</b></summary>
+
+- **Entry point.** One hooks module, `hooks/register.tsx`, registers `/facet` and hooks into `ui.render` for `Backdrop`, `AbovePrompt`, `ContextMenu`, `ToolUse` and `Pane`, plus the turn, step, tool-call, prompt and copy events.
+- **Theme.** `$.theme.set` receives colors generated from the palettes (`hooks/palettes.js`), along with the backdrop, the style and the sound assets.
+- **Backdrop.** `hooks/backdrop-shader.ts` is a WebGL2 fragment shader with ping-pong ripple buffers, kept in 30 and 60 fps builds by `tools/sync-shader-fps.mjs`. `hooks/scene.js` is the SVG fallback.
+- **Companions.** `hooks/pets-stage.ts` holds the stage physics: drag, throw, bounce, stack, duets and daily theater. `hooks/pet-touch.tsx` is the desktop client, which follows the pointer every frame. `hooks/clean-pixels.js` holds the art, generated by `tools/build_facet_pets.py`.
+- **Saved state.** The footer figures live in `$.state` with `lasts: 'transcript'`, so they stay with the conversation. Settings live in the mod's store and are kept across sessions.
+- **Tests.** 15 test files run on `claude plugin test`.
+
+</details>
+
+## Quick Start
+
+> [!IMPORTANT]
+> You need the **Claude desktop app** and a session in its **Code** tab. Facet crystal was built and tested against the Claude Code engine that the desktop app ships (2.1.334 and 2.1.335). Check yours with `/status` in the Code tab. Keep only one copy of Facet enabled.
+
+### Option A: install from a release (recommended)
+
+1. Download `facet-crystal-v<version>.zip` from [Releases](https://github.com/Aperfish/facet-crystal/releases). You can check it against the `.sha256` file next to it.
+2. Extract it into a new `facet` folder under `~/.claude/skills/`. On Windows, the manifest should end up at `%USERPROFILE%\.claude\skills\facet\.claude-plugin\plugin.json`.
+3. Start a new local session in the Code tab, and check that Facet is enabled in `/plugin`.
+4. Try a few commands:
+
+   ```text
+   /facet warm
+   /facet settings
+   /facet usage
+   ```
+
+### Option B: from source
+
+```sh
+git clone https://github.com/Aperfish/facet-crystal.git ~/.claude/skills/facet
+```
+
+Then follow steps 3 and 4 of Option A.
+
+### FAQ
+
+<details>
+<summary><b>Does it work in the terminal, VS Code or the Chat tab?</b></summary>
+
+No. Facet draws into slots that only the desktop app's Code tab provides, such as the backdrop, the band above the message box, panes and the right-click menu.
+</details>
+
+<details>
+<summary><b>Where are Facet's settings in the app's Settings → Plugins?</b></summary>
+
+That page appears only for plugins installed from a marketplace. With the ZIP install, use `/facet settings`.
+</details>
+
+<details>
+<summary><b>The glow or the companions don't move.</b></summary>
+
+Check that the system's reduced-motion setting is off and that motion is not `off` (`/facet motion standard`). Companions that have been idle for a few minutes are asleep; click one to wake it.
+</details>
+
+<details>
+<summary><b>How do I make it lighter on the battery?</b></summary>
+
+Pick the 静默节能 preset in the settings pane, or run `/facet motion subtle` and `/facet fps 30`.
+</details>
+
+<details>
+<summary><b>How do I remove it?</b></summary>
+
+Delete the `~/.claude/skills/facet` folder and start a new session. Facet's saved settings stay in the app's store, unused, after the mod is gone.
+</details>
+
+<details>
+<summary><b>All commands</b></summary>
+
+| Command | What it does |
+| --- | --- |
+| `/facet` | List the looks and commands |
+| `/facet <look>` | `obsidian`, `warm`, `obsidian-dark`, `daylight-crystal`, `warm-charcoal`, `warm-alabaster` |
+| `/facet usage` / `settings` / `about` | Open the usage pane, the settings pane or the credits |
+| `/facet motion off\|subtle\|standard\|ultra` | How much the backdrop moves (`on` is `ultra`) |
+| `/facet fps 30\|60` | Backdrop frame-rate cap |
+| `/facet glass <10-90>` | Panel opacity over the glow (default 40) |
+| `/facet blur <0-64>` | Glass blur |
+| `/facet aura <0-100>` | Glow strength, where 0 turns it off |
+| `/facet rim default\|warm\|cobalt\|iris\|amber\|mono` | Message-box rim color |
+| `/facet accent follow\|cobalt\|iris\|amber\|mono` | Accent color |
+| `/facet corner sharp\|balanced\|soft` | Corner rounding |
+| `/facet bubble classic\|prism\|aura` | Message bubble style |
+| `/facet ripple off\|home\|on` | Where clicks ripple the backdrop |
+| `/facet wallpaper <file.svg>\|off` | Your own vector wallpaper |
+| `/facet wallpaper opacity\|blur\|dim\|scrim <n>` | Wallpaper composition |
+| `/facet pets on\|off`, `/facet pets duo\|shard` | Companions, both or Claude蟹 alone |
+| `/facet hud\|spinner\|fold\|toolrows\|menu on\|off` | Footer and rim, spinner, folding, tool rows, right-click entries |
+| `/facet sound on\|off`, `/facet sound tool on\|off` | Crystal chimes and the tool tick |
+
+</details>
+
+<details>
+<summary><b>Development and repository layout</b></summary>
 
 ```sh
 claude plugin validate --strict .
@@ -24,68 +270,45 @@ claude plugin test .
 claude --plugin-dir .
 ```
 
-The first two commands run locally. A development session loaded with `--plugin-dir` writes the version-matched SDK declarations into `.claude-plugin/types/`. To reproduce the bundled Claude蟹 and Gemini猫 art, run `python -I tools/build_facet_pets.py hooks/clean-pixels.js`.
+A session started with `--plugin-dir` writes the version-matched SDK declarations into `.claude-plugin/types/`.
 
-### Companions
+To rebuild the companion art, run `python -I tools/build_facet_pets.py hooks/clean-pixels.js`. To preview the sprite atlases (Pillow needed), run `python tools/preview_facet_pets.py <out-dir>`.
 
-Claude蟹 is a tall terracotta pixel crab with slim vertical eyes, and Gemini猫 is a purple cat. Use
-`/facet pets duo` for both companions (the default) or `/facet pets shard`
-for Claude蟹 alone. Older `prism` and `clawd` settings select these modes,
-respectively.
-
-With Pillow installed, render the bundled dark and light sprite atlases to
-an existing output directory.
-
-```sh
-python tools/preview_facet_pets.py PATH_TO_OUTPUT_DIRECTORY
+```text
+.claude-plugin/     plugin.json, icon
+hooks/              the mod: register.tsx and its parts, with *.test.ts(x) beside them
+  palettes.js         the four palettes (reused from Prism)
+  status-ring.js      crystal status rings (reused from Prism)
+  clean-pixels.js     Claude蟹 and Gemini猫 pixel art (original)
+  pets-stage.ts       companion stage physics and theater
+  pet-touch.tsx       companion drawing and gestures
+  backdrop-shader.ts  GPU glow, ripples, auras, rim
+  hud-row.tsx         footer stats
+  panes.tsx           usage and settings panes
+  transcript.tsx      tool rows and folding
+tools/              art builder, sprite preview, wallpaper vectorizer, sync scripts
+types/              the mod's state contract
 ```
 
-## Looks
+</details>
 
-| `/facet …` | Dark | Light |
-| --- | --- | --- |
-| `obsidian` (default) | Obsidian Dark | Daylight Crystal |
-| `warm` | Warm Charcoal | Warm Alabaster |
-| `obsidian-dark` | Obsidian Dark (pinned) | |
-| `daylight-crystal` | | Daylight Crystal (pinned) |
-| `warm-charcoal` | Warm Charcoal (pinned) | |
-| `warm-alabaster` | | Warm Alabaster (pinned) |
+## License, Derivative Rules & Citation
 
-Other commands: `/facet` lists the looks, `/facet motion off|subtle|standard|ultra` sets how much the horizon glow backdrop moves (`on` is `ultra`), `/facet fps 30|60` caps its frame rate, `/facet menu on|off` adds or removes Facet's right-click entries, `/facet glass <10-90>` sets how opaque the sidebar and other frosted panels are over the glow (default 40; lower shows more glow), and `/facet about` shows the credits.
+Facet crystal is licensed under **GPL-3.0-only**; see [LICENSE](./LICENSE). As a derivative of Obsidian Prism, it carries Prism's attribution and non-endorsement terms (GPL-3.0 Section 7), set out in [NOTICE](./NOTICE) and [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md). Every changed file carries a dated "Modified" note.
 
-More look settings, all kept across sessions and also in the settings pane (`/facet settings`):
-- `/facet blur <0-64>`: how far the glow blurs behind the frosted panels.
-- `/facet rim default|warm|cobalt|iris|amber|mono`: the colour of the light round the message box.
-- `/facet aura <0-100>`: how strong the backdrop glow is (0 turns it off).
-- `/facet accent follow|cobalt|iris|amber|mono`: the accent colour of the whole look.
-- `/facet corner sharp|balanced|soft`: how round your message bubbles and the tool rows are.
-- `/facet sound on|off` and `/facet sound tool on|off`: quiet crystal chimes, and a soft tick as a tool starts.
-- `/facet fold on|off` and `/facet toolrows on|off`: long-output folding, and the tool rows' dot and badges.
-The choice is saved across sessions.
+**Exception:** `hooks/make-colors.js` and `hooks/make-colors.d.ts` are Anthropic's theme-color helper from Claude Code's mod-authoring kit, copied unchanged as the kit directs. They are © Anthropic PBC and are not under GPL-3.0; Facet's license does not cover them.
 
-- `/facet bubble classic|prism|aura`: faceted message bubbles, smoked glass, with a prism edge, or with an accent aura.
-- `/facet ripple off|home|on`: where a press ripples the backdrop; `home` (the default, as Prism's) ripples only on an empty conversation.
-- `/facet wallpaper <file.svg>|off` and `/facet wallpaper opacity|blur|dim|scrim <n>`: your own wallpaper under the glow. The app draws no pictures, so first turn your picture into a vector SVG: `python -I tools/vectorize_wallpaper.py "<picture>" "<out.svg>"` (Pillow needed), then `/facet wallpaper "<out.svg>"`. Opacity, dim and scrim are percents, blur is px.
+If you fork or redistribute Facet crystal, you must:
 
-### With Anthropic's theme-examples plugin
+- keep LICENSE, NOTICE and THIRD_PARTY_NOTICES.md;
+- keep the attribution visible;
+- mark your changes with dates;
+- not present your fork as Obsidian Prism or as endorsed by its author.
 
-Facet works beside the official `theme-examples` plugin. Pick a backdrop with `/custom-theme <name>` and Facet keeps its colors, faceted bubbles, tool rows, footer and companions on top of it. After a `/facet` change, Facet asks `theme-examples` to show the same scene again for this session (its command appears in the transcript). `/custom-theme off` brings Facet's own prism backdrop back.
-The choice is saved across sessions.
+You can put this in your own README:
 
-## What is ported
-
-- The four palettes from Prism's `style.css`, mapped onto the desktop app's colors: surfaces, text, accent, danger, success, warning.
-- Prism's message bubble color and its 6 px / 10 px radii.
-- The horizon glow and dot field, redrawn as an SVG backdrop with slow motion. The animation stops when the system's reduced-motion setting is on.
-
-- Speed and token figures on the footer's own row, beside the model and effort: turns and steps, tok/s (over streamed time), time to first token, tokens and cache hit rate, centered under the message box on a wide window. Context and quota, with a time-to-limit guess, are in the usage pane (`/facet usage`). A prism rim line on the message box shimmers while Claude works. `/facet hud on|off`.
-- Two pixel companions above the message box. Claude蟹 acts out the turn, then idles, looks around and dozes. Gemini猫 follows its own idle and sleep cycle. Click one for a pat or a spin hop, or click four times for a tickle. Toggle the companions with `/facet pets on|off`.
-- Long code blocks in replies (48 lines or more) get a fold pill, as in Prism.
-- A turning prism crystal as the working indicator. `/facet spinner on|off`.
-- Right-click selected text → "/btw 追问选中内容", which starts a side question about it.
-
-Not ported: anything specific to Antigravity, such as CDP injection, the model picker, the effort slider, Swarm, localization and picture/video wallpapers (the app takes vector backdrops only).
-
-## License
-
-GPL-3.0-only. See [LICENSE](./LICENSE).
+```markdown
+Based on [Facet crystal](https://github.com/Aperfish/facet-crystal), a Claude Code desktop
+derivative of [Obsidian Prism](https://github.com/RMvdesi/obsidian-prism) by RMvdesi.
+Licensed GPL-3.0-only. Not affiliated with or endorsed by RMvdesi, Anthropic or Google.
+```

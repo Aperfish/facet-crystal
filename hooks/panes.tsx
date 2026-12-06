@@ -27,6 +27,9 @@
 // Modified 2026-12-06: colour in the settings pane: each group, preset and tab in a hue of its
 // own (glyph, heading, a faint wash and edge), gradient gems by the title and the presets.
 // Modified 2026-12-06: shown as Facet crystal (the plugin id and /facet stay).
+// Modified 2026-12-06: the usage pane laid out again in the settings pane's language: a header
+// with a gem, the turns and steps and the settings button, four overview tiles, and titled
+// groups each in a hue of its own; the context breakdown two a line.
 
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderElement, RenderInput } from 'claude-code'
@@ -173,16 +176,6 @@ async function drawUsage($: EngineInterface, e: PaneInput) {
   const percent = usage?.context.percent ?? t.contextPercent
   const rate = hitRate(t.cacheRead, t.inputTotal)
   const ink = lookInk(await storedLook($))
-  const head = (label: string) => (
-    <Text key={`h-${label}`} weight="semibold">
-      {label}
-    </Text>
-  )
-  const card = (key: string, children: RenderElement) => (
-    <Box key={key} flexDirection="column" borderStyle="round" borderColor="border" paddingX={1}>
-      {children}
-    </Box>
-  )
 
   if (isWidget) {
     const left = usage?.promptCache?.expiresAt === undefined ? '—' : cacheLeft(usage.promptCache.expiresAt, now).replace('缓存', '')
@@ -203,11 +196,12 @@ async function drawUsage($: EngineInterface, e: PaneInput) {
   const mainCounts = countList(books.main)
   const subCounts = countList(books.sub)
   const hasSub = subCounts.some(n => n > 0)
-  // A legend entry: the colour as a square in the drawing's scheme, the label in text.
-  const swatch = (key: string, dark: string, light: string, opacity: number, label: string) => (
-    <Box key={key} flexDirection="row" alignItems="center" gap={1}>
+  // A legend entry: the colour as a square in the drawing's scheme, the label in text. `half`
+  // sets entries two a line.
+  const swatch = (key: string, dark: string, light: string, opacity: number, label: string, half = false) => (
+    <Box key={key} flexDirection="row" alignItems="center" gap={1} {...(half ? { width: '47%', flexGrow: 1, minWidth: 18 } : {})}>
       {Svg === undefined ? null : <Svg key={`${key}-sq`} source={squareSvg(dark, light, opacity)} alt="色块" width={10} height={10} />}
-      <Text size="caption" dimColor>
+      <Text size="caption" dimColor wrap="truncate">
         {label}
       </Text>
     </Box>
@@ -223,33 +217,115 @@ async function drawUsage($: EngineInterface, e: PaneInput) {
   const misses = missText(cache?.lastMissCauses)
   const avg5 = recentSpeed(books.tps)
   const avgAll = sessionSpeed(books)
+  const ttft = t.ttft === undefined || t.ttft === null ? '—' : `${(t.ttft / 1000).toFixed(1)}s`
   const figures = (counts: number[]) => (
     <Text dimColor tabular size="caption">
       {`输入 ${formatTokens(counts[0] ?? 0)} · 缓存写 ${formatTokens(counts[1] ?? 0)} · 缓存读 ${formatTokens(counts[2] ?? 0)} · 输出 ${formatTokens(counts[3] ?? 0)}`}
     </Text>
   )
+  // A fill's hue: calm, then amber past 80% and rose past 92%, as the quota bars warn.
+  const fillHue = (value: number | null | undefined): Hue =>
+    value === null || value === undefined ? 'slate' : value >= 92 ? 'rose' : value >= 80 ? 'amber' : 'cobalt'
+  const five = windows.find(w => w.kind === 'five_hour') ?? windows[0]
+
+  /** A titled group, as the settings pane's: its glyph and heading in its hue over a washed card. */
+  const group = (key: string, title: string, hue: Hue, glyph: string, children: (RenderElement | null)[]) => (
+    <Box key={key} flexDirection="column" gap="xs">
+      <Box key={`${key}-head`} flexDirection="row" alignItems="center" gap="xs" paddingX={1}>
+        <Text key={`${key}-glyph`} size="footnote" color={HUES[hue]}>{glyph}</Text>
+        <Text key={`${key}-title`} size="footnote" weight="semibold" color={HUES[hue]}>{title}</Text>
+      </Box>
+      <Box
+        key={`${key}-card`}
+        flexDirection="column"
+        gap="xs"
+        borderStyle="round"
+        borderColor={wash(hue, '59')}
+        backgroundColor={wash(hue, '0f')}
+        paddingX={1}
+        paddingY="sm"
+      >
+        {children}
+      </Box>
+    </Box>
+  )
+  /** One figure of the overview: a label in its hue, the number large, a caption under it. */
+  const tile = (key: string, hue: Hue, label: string, value: string, sub: string) => (
+    <Box
+      key={key}
+      flexDirection="column"
+      flexGrow={1}
+      minWidth={12}
+      borderStyle="round"
+      borderColor={wash(hue, '59')}
+      backgroundColor={wash(hue, '14')}
+      paddingX={1}
+      paddingY="sm"
+    >
+      <Text key={`${key}-label`} size="caption" color={HUES[hue]}>{label}</Text>
+      <Text key={`${key}-value`} size="title" weight="semibold" tabular>{value}</Text>
+      <Text key={`${key}-sub`} size="caption" dimColor tabular wrap="truncate">{sub}</Text>
+    </Box>
+  )
 
   return (
     <Box flexDirection="column" gap={1} paddingX={1}>
-      {card(
-        'usage-context',
-        <Box flexDirection="column">
-          {head('上下文')}
-          <Progress
-            label="上下文窗口"
-            value={percent ?? 0}
-            max={100}
-            valueText={
-              usage?.context.tokens === undefined
-                ? percent === null
-                  ? '—'
-                  : `${Math.round(percent)}%`
-                : `${formatTokens(usage.context.tokens)} / ${formatTokens(usage.context.window)}（${Math.round(percent ?? 0)}%）`
-            }
-          />
-          {breakdown === undefined || rows === undefined || rows.rows.length === 0 ? null : (
-            <Box key="breakdown" flexDirection="column">
-              {pic('breakdown-bar', stackSvg(rows.rows, breakdown.rawMaxTokens, rows.colors), '上下文分类构成', 220, 12)}
+      {/* Header: the name, this conversation's turns and steps, and the way to the settings. */}
+      <Box key="head" flexDirection="row" flexWrap="wrap" justifyContent="space-between" alignItems="center" gap={1}>
+        <Box key="head-left" flexDirection="row" alignItems="center" gap={1}>
+          {pic('head-gem', gemSvg('facet-gem-usage', HUES.cobalt, HUES.teal, HUES.iris), 'Facet crystal', 30, 30)}
+          <Box key="head-text" flexDirection="column">
+            <Text key="head-title" size="title" weight="semibold">用量</Text>
+            <Box key="head-now" flexDirection="row" flexWrap="wrap" gap="xs">
+              <Text key="head-now-turns" size="caption" color={HUES.teal} tabular>{`${t.turns} 轮 ${t.steps} 步`}</Text>
+              <Text key="head-now-dot" size="caption" dimColor>·</Text>
+              <Text key="head-now-tokens" size="caption" color={HUES.iris} tabular>{`${formatTokens(t.tokens)} token`}</Text>
+            </Box>
+          </Box>
+        </Box>
+        <Button key="usage-settings" variant="secondary" onPress={() => $.ui.open({ id: SETTINGS_PANE, title: SETTINGS_TITLE })}>
+          ⚙ 设置
+        </Button>
+      </Box>
+
+      {/* The overview: four figures, two or four a line as the pane is wide. */}
+      <Box key="tiles" flexDirection="row" flexWrap="wrap" gap={1}>
+        {tile(
+          'tile-context',
+          fillHue(percent),
+          '上下文',
+          percent === null ? '—' : `${Math.round(percent)}%`,
+          usage?.context.tokens === undefined ? '窗口占用' : `${formatTokens(usage.context.tokens)} / ${formatTokens(usage.context.window)}`,
+        )}
+        {tile('tile-hit', 'teal', '缓存命中', rate === null ? '—' : `${rate}%`, `读 ${formatTokens(t.cacheRead)}`)}
+        {tile('tile-speed', 'iris', '速度', speedText(t.tps), `tok/s · 首字 ${ttft}`)}
+        {tile(
+          'tile-quota',
+          five === undefined ? 'slate' : fillHue(five.percentUsed) === 'cobalt' ? 'orange' : fillHue(five.percentUsed),
+          '额度',
+          five === undefined ? '—' : `${Math.round(five.percentUsed)}%`,
+          five === undefined ? '没有读数' : `${quotaLabel(five.kind)} · 已用`,
+        )}
+      </Box>
+
+      {group('usage-context', '上下文', 'cobalt', '◔', [
+        <Progress
+          key="context-bar"
+          label="上下文窗口"
+          value={percent ?? 0}
+          max={100}
+          valueText={
+            usage?.context.tokens === undefined
+              ? percent === null
+                ? '—'
+                : `${Math.round(percent)}%`
+              : `${formatTokens(usage.context.tokens)} / ${formatTokens(usage.context.window)}（${Math.round(percent ?? 0)}%）`
+          }
+        />,
+        breakdown === undefined || rows === undefined || rows.rows.length === 0 ? null : (
+          <Box key="breakdown" flexDirection="column" gap="xs">
+            {pic('breakdown-bar', stackSvg(rows.rows, breakdown.rawMaxTokens, rows.colors), '上下文分类构成', 260, 12)}
+            <Box key="breakdown-rows" flexDirection="row" flexWrap="wrap" columnGap={2}>
               {rows.rows.map(row =>
                 swatch(
                   `cat-${row.cls}`,
@@ -257,127 +333,109 @@ async function drawUsage($: EngineInterface, e: PaneInput) {
                   row.light,
                   row.opacity,
                   `${row.name} ${formatTokens(row.tokens)}（${breakdown.rawMaxTokens > 0 ? Math.round((row.tokens / breakdown.rawMaxTokens) * 100) : 0}%）`,
+                  true,
                 ),
               )}
             </Box>
-          )}
-          {(percent ?? 0) >= COMPACT_FROM ? (
-            <Button
-              key="usage-compact"
-              variant="primary"
-              onPress={async () => {
-                const done = await $.session.compact().then(
-                  result => (result.skip === undefined ? '已压缩上下文' : '压缩被跳过'),
-                  () => '现在不能压缩（回合还在进行？）',
-                )
-                $.ui.toast(done)
-                await $.ui.invalidate('ui.render')
-              }}
-            >
-              立即压缩
-            </Button>
-          ) : null}
-        </Box>,
-      )}
+          </Box>
+        ),
+        (percent ?? 0) >= COMPACT_FROM ? (
+          <Button
+            key="usage-compact"
+            variant="primary"
+            onPress={async () => {
+              const done = await $.session.compact().then(
+                result => (result.skip === undefined ? '已压缩上下文' : '压缩被跳过'),
+                () => '现在不能压缩（回合还在进行？）',
+              )
+              $.ui.toast(done)
+              await $.ui.invalidate('ui.render')
+            }}
+          >
+            立即压缩
+          </Button>
+        ) : null,
+      ])}
 
-      {card(
-        'usage-tokens',
-        <Box flexDirection="column">
-          {head('token 构成')}
-          <Text dimColor size="caption">主对话</Text>
-          {pic('seg-main', segmentSvg(mainCounts, ink, 'facet-seg-main'), '主对话 token 构成', 220, 10)}
-          {figures(mainCounts)}
-          {hasSub ? (
-            <Box flexDirection="column">
-              <Text dimColor size="caption">子代理</Text>
-              {pic('seg-sub', segmentSvg(subCounts, ink, 'facet-seg-sub'), '子代理 token 构成', 220, 10)}
-              {figures(subCounts)}
-            </Box>
-          ) : null}
-          {legend}
-          <Box flexDirection="row" alignItems="center" gap={1}>
+      {group('usage-tokens', 'token 与速度', 'teal', '∿', [
+        <Text key="tokens-main" size="caption" weight="semibold">主对话</Text>,
+        pic('seg-main', segmentSvg(mainCounts, ink, 'facet-seg-main'), '主对话 token 构成', 260, 10),
+        figures(mainCounts),
+        hasSub ? (
+          <Box key="tokens-sub" flexDirection="column" gap="xs">
+            <Text key="tokens-sub-label" size="caption" weight="semibold">子代理</Text>
+            {pic('seg-sub', segmentSvg(subCounts, ink, 'facet-seg-sub'), '子代理 token 构成', 260, 10)}
+            {figures(subCounts)}
+          </Box>
+        ) : null,
+        legend,
+        <Box key="tokens-charts" flexDirection="row" flexWrap="wrap" alignItems="center" gap={2}>
+          <Box key="tokens-hit" flexDirection="row" alignItems="center" gap={1}>
             {pic(undefined, hitRingSvg(rate, ink), rate === null ? '缓存命中率 —' : `缓存命中率 ${rate}%`, 36, 36)}
             <Text dimColor tabular>{rate === null ? '缓存命中率 —' : `缓存命中率 ${rate}%`}</Text>
           </Box>
-          <Box flexDirection="row" alignItems="center" gap={1}>
+          <Box key="tokens-spark" flexDirection="row" alignItems="center" gap={1}>
             {pic(undefined, sparkSvg(books.tps, ink), 'tok/s 走势', 160, 28)}
             <Text dimColor tabular>{t.tps === null ? '— tok/s' : `${Math.round(t.tps)} tok/s`}</Text>
           </Box>
-          <Text key="speeds" dimColor tabular>
-            {`首字 ${t.ttft === undefined || t.ttft === null ? '—' : `${(t.ttft / 1000).toFixed(1)}s`} · 最新 ${speedText(t.tps)} · 近 5 步 ${speedText(avg5)} · 全程 ${speedText(avgAll)} tok/s`}
-          </Text>
-          <Text dimColor tabular>{`${t.turns} 轮 ${t.steps} 步`}</Text>
-          {usage?.cost === undefined ? null : (
-            <Text dimColor tabular>{`估算费用 $${usage.cost.usd.toFixed(2)}（本地按标价估算，不是账单）`}</Text>
-          )}
         </Box>,
-      )}
+        <Text key="speeds" size="caption" dimColor tabular>
+          {`首字 ${ttft} · 最新 ${speedText(t.tps)} · 近 5 步 ${speedText(avg5)} · 全程 ${speedText(avgAll)} tok/s`}
+        </Text>,
+        usage?.cost === undefined ? null : (
+          <Text key="cost" size="caption" dimColor tabular>{`估算费用 $${usage.cost.usd.toFixed(2)}（本地按标价估算，不是账单）`}</Text>
+        ),
+      ])}
 
-      {card(
-        'usage-cache',
-        <Box flexDirection="column">
-          {head('提示缓存')}
-          {Client === undefined ? (
-            <Text dimColor>{cacheLeft(usage?.promptCache?.expiresAt, now)}</Text>
-          ) : (
-            <Client key="facet-ttl" module="./panes-ttl.tsx" props={{ expiresAt: usage?.promptCache?.expiresAt ?? null }} />
-          )}
-          <Text dimColor>{cache === undefined ? '' : `有效期 ${cache.ttl === '1h' ? '1 小时' : '5 分钟'}`}</Text>
-          {cache?.recacheTokens === undefined ? null : (
-            <Text key="recache" dimColor tabular>{`冷了以后重新写入约 ${formatTokens(cache.recacheTokens)} token`}</Text>
-          )}
-          {misses === null ? null : <Text key="misses" dimColor>{`上次未命中：${misses}`}</Text>}
-        </Box>,
-      )}
+      {group('usage-cache', '提示缓存', 'amber', '⧗', [
+        Client === undefined ? (
+          <Text key="cache-left" dimColor>{cacheLeft(usage?.promptCache?.expiresAt, now)}</Text>
+        ) : (
+          <Client key="facet-ttl" module="./panes-ttl.tsx" props={{ expiresAt: usage?.promptCache?.expiresAt ?? null }} />
+        ),
+        cache === undefined ? null : <Text key="cache-ttl" size="caption" dimColor>{`有效期 ${cache.ttl === '1h' ? '1 小时' : '5 分钟'}`}</Text>,
+        cache?.recacheTokens === undefined ? null : (
+          <Text key="recache" size="caption" dimColor tabular>{`冷了以后重新写入约 ${formatTokens(cache.recacheTokens)} token`}</Text>
+        ),
+        misses === null ? null : <Text key="misses" size="caption" dimColor>{`上次未命中：${misses}`}</Text>,
+      ])}
 
-      {card(
-        'usage-quota',
-        <Box flexDirection="column">
-          {head('额度')}
-          {windows.length === 0 ? <Text dimColor>当前账户没有额度窗口读数</Text> : null}
-          {windows.map(w => (
-            <Box key={`quota-${w.kind}`} flexDirection="column">
-              <Progress
-                label={quotaLabel(w.kind)}
-                value={Math.min(100, w.percentUsed)}
-                max={100}
-                valueText={`${Math.round(w.percentUsed)}%`}
-                color={quotaColor(w.percentUsed)}
-              />
-              <Text dimColor>{quotaLine(w.kind, w.percentUsed, w.resetsAt === undefined ? undefined : Date.parse(w.resetsAt), now)}</Text>
-            </Box>
-          ))}
-        </Box>,
-      )}
+      {group('usage-quota', '额度', 'orange', '▦', [
+        windows.length === 0 ? <Text key="quota-none" dimColor>当前账户没有额度窗口读数</Text> : null,
+        ...windows.map(w => (
+          <Box key={`quota-${w.kind}`} flexDirection="column">
+            <Progress
+              label={quotaLabel(w.kind)}
+              value={Math.min(100, w.percentUsed)}
+              max={100}
+              valueText={`${Math.round(w.percentUsed)}%`}
+              color={quotaColor(w.percentUsed)}
+            />
+            <Text size="caption" dimColor>{quotaLine(w.kind, w.percentUsed, w.resetsAt === undefined ? undefined : Date.parse(w.resetsAt), now)}</Text>
+          </Box>
+        )),
+      ])}
 
-      {card(
-        'usage-agents',
-        <Box flexDirection="column">
-          {head('子代理')}
-          {agents.length === 0 ? <Text dimColor>本会话还没有子代理</Text> : null}
-          {agents.map(agent => {
-            const sum = (agent.usage ?? []).reduce(
-              (n, u) => ({
-                input: n.input + u.input_tokens,
-                cacheRead: n.cacheRead + u.cache_read_input_tokens,
-                cacheWrite: n.cacheWrite + u.cache_creation_input_tokens,
-                output: n.output + u.output_tokens,
-              }),
-              { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 },
-            )
+      {group('usage-agents', '子代理', 'iris', '❖', [
+        agents.length === 0 ? <Text key="agents-none" dimColor>本会话还没有子代理</Text> : null,
+        ...agents.map(agent => {
+          const sum = (agent.usage ?? []).reduce(
+            (n, u) => ({
+              input: n.input + u.input_tokens,
+              cacheRead: n.cacheRead + u.cache_read_input_tokens,
+              cacheWrite: n.cacheWrite + u.cache_creation_input_tokens,
+              output: n.output + u.output_tokens,
+            }),
+            { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 },
+          )
 
-            return (
-              <Text key={`agent-${agent.id}`} dimColor tabular wrap="truncate">
-                {`${agent.name ?? agent.description} · 输入 ${formatTokens(sum.input)} · 缓存读 ${formatTokens(sum.cacheRead)} · 缓存写 ${formatTokens(sum.cacheWrite)} · 输出 ${formatTokens(sum.output)}${agent.cost === undefined ? '' : ` · 约 $${agent.cost.usd.toFixed(2)}`}`}
-              </Text>
-            )
-          })}
-        </Box>,
-      )}
-
-      <Button key="usage-settings" plain onPress={() => $.ui.open({ id: SETTINGS_PANE, title: SETTINGS_TITLE })}>
-        ⚙ 设置
-      </Button>
+          return (
+            <Text key={`agent-${agent.id}`} dimColor tabular wrap="truncate">
+              {`${agent.name ?? agent.description} · 输入 ${formatTokens(sum.input)} · 缓存读 ${formatTokens(sum.cacheRead)} · 缓存写 ${formatTokens(sum.cacheWrite)} · 输出 ${formatTokens(sum.output)}${agent.cost === undefined ? '' : ` · 约 $${agent.cost.usd.toFixed(2)}`}`}
+            </Text>
+          )
+        }),
+      ])}
     </Box>
   )
 }
@@ -660,7 +718,7 @@ async function drawSettings($: EngineInterface, e: PaneInput) {
         <Box key="head-left" flexDirection="row" alignItems="center" gap={1}>
           {pic('head-gem', gemSvg('facet-gem-head', HUES.iris, HUES.amber, HUES.cobalt), 'Facet', 30, 30)}
           <Box key="head-text" flexDirection="column">
-            <Text key="head-title" size="title" weight="semibold">Facet</Text>
+            <Text key="head-title" size="title" weight="semibold">Facet crystal</Text>
             <Box key="head-now" flexDirection="row" flexWrap="wrap" gap="xs">
               <Text key="head-now-look" size="caption" color={HUES.iris}>{lookName(lookLabel)}</Text>
               <Text key="head-now-dot1" size="caption" dimColor>·</Text>

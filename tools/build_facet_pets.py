@@ -486,20 +486,14 @@ def sleep_frames():
     return [(16, S('sleep', 'sleep', 'none', 'none'))]
 
 
-def think_frames():
-    nod = eased(0, 1, 6)
-    back = eased(1, 0, 6)
-    pose = dict(face='up', hands='chin')
-    # Claude蟹 thinks holding still: one pose for the whole clip, the question mark above it.
-    return [(12, S(**pose))]
-
+SHARD_IDLE = breathe(17, rise=0.75) + blink() + [(7 - 9 * F60, S())]
 
 SHARD = {
-    'idle': breathe(17, rise=0.75) + blink() + [(7 - 9 * F60, S())],
+    'idle': SHARD_IDLE,
     'look': ([(F60 * 2, S(face='open')), (5 - F60 * 2, S(face='left'))] + blink('right')
              + [(6.5 - F60 * 2, S(face='right')), (F60 * 2, S(face='squint'))]
              + [(F60 * 2, S(face='squint', hands='reach')), (7 - F60 * 2, S(face='squint', hands='chin'))]),
-    'thinking': think_frames(),
+    'thinking': [(12, SHARD_IDLE[0][1])],
     'typing': typing_frames(),
     'compacting': SHARD_COMPACT,
     'sleeping': sleep_frames(),
@@ -570,7 +564,7 @@ SHARD = {
                        (9, with_props(S(face='happy', hands='up'), BULB[1])),
                        (8, with_props(S(face='happy', hands='cheer'), BULB[1]))],
 }
-SHARD['tilt'] = SHARD['thinking']
+SHARD['tilt'] = [(12, S(face='up', hands='chin'))]
 # Pressed under the cat: holding the weight, eyes squeezed, a strain now and then.
 _P = dict(body='pressed', face='pressed', hands='tuck', feet='kneel')
 SHARD['pressed'] = ([(9, S(**_P)), (F60 * 2, S(dy=0.25, **_P))]

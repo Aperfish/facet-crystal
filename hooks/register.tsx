@@ -66,6 +66,7 @@
 // session is up.
 // Modified 2026-12-06: only posted stage cues reach the session; theater clips stay on the surface.
 // Modified 2026-12-06: shown as Facet crystal (the plugin id and /facet stay).
+// Modified 2026-12-06: the companions doze after 3 minutes idle (2 in the quiet hours), not 45 s (30 s).
 //
 // This program is free software: you can redistribute it and/or modify it under
 // the terms of the GNU General Public License as published by the Free Software
@@ -525,9 +526,13 @@ function isLook(value: unknown): value is LookName {
   return typeof value === 'string' && Object.prototype.hasOwnProperty.call(LOOKS, value)
 }
 
-/** Prism dozes sooner during its 23:00–05:00 quiet hours (pets.js keeps the same rule). */
+/** Idle time before the companions doze, by day and in the quiet hours (pets.js keeps the same). */
+const DOZE_DAY_MS = 180_000
+const DOZE_NIGHT_MS = 120_000
+
+/** Dozing comes sooner in the 23:00–05:00 quiet hours, as Prism's (pets.js keeps the same rule). */
 function prismDozeMs(hour = new Date().getHours()): number {
-  return hour >= 23 || hour < 5 ? 30_000 : 45_000
+  return hour >= 23 || hour < 5 ? DOZE_NIGHT_MS : DOZE_DAY_MS
 }
 
 type LookCache = { look: ThemeSetArgs; scene: Palette; glow: typeof glowSettings }

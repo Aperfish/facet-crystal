@@ -12,6 +12,7 @@ export type ClawdPixelClip =
   | 'idle'
   | 'look'
   | 'thinking'
+  | 'tilt'
   | 'typing'
   | 'compacting'
   | 'happy'
@@ -68,6 +69,6 @@ export const PIXEL_PALETTE: readonly string[]
 export const PIXEL_PALETTE_LIGHT: readonly string[]
 export const PIXEL_PALETTES: { readonly dark: readonly string[]; readonly light: readonly string[] }
 export const PIXEL_CLIPS: {
-  readonly clawd: Record<ClawdPixelClip | 'wake' | 'loaf' | 'settle' | 'tilt' | 'pressed', PixelClip>
+  readonly clawd: Record<ClawdPixelClip | 'wake' | 'loaf' | 'settle' | 'pressed', PixelClip>
   readonly cat: Record<CatPixelClip | 'typing' | 'stretch' | 'happyHeart' | 'error' | 'thinking' | 'compacting' | 'angry' | 'yawn' | 'pressed', PixelClip>
 }

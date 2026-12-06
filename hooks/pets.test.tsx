@@ -10,7 +10,7 @@ import { expect, test } from 'claude-code/testing'
 
 import { CLEAN_NAMES, PIXEL_CLIPS as CLEAN, PIXEL_PALETTE as CLEAN_DARK, PIXEL_PALETTE_LIGHT as CLEAN_LIGHT } from './clean-pixels.js'
 import { DAILY_POOL, FRAME_MS, homeStage, isStageDuet, isStageTheater, PetStage, pickDaily, stageSize } from './pets-stage'
-import { leadSymbol, libraryFor, MAX_PET_RUNTIMES, petRuntimeCount, stagePropsOf, THINK_TILT_DEG, tiltRects, tonesFor, underRider, wakeClip } from './pet-touch'
+import { leadSymbol, libraryFor, MAX_PET_RUNTIMES, petRuntimeCount, stagePropsOf, CURIOSITY_TILT_DEG, CURIOSITY_TURN_MS, CURIOSITY_UPRIGHT_MS, curiosityTiltDeg, tiltRects, tonesFor, underRider, wakeClip } from './pet-touch'
 
 const BESIDE = {
   plugin: 'facet',
@@ -261,8 +261,8 @@ test('remounting never piles up pet runtimes', async $ => {
 })
 
 // Modified 2026-12-05: Prism's thinking tilt, turned pixel by pixel about its pivot.
-test('the thinking tilt turns each pixel -9 degrees about Prism’s pivot', () => {
-  expect(THINK_TILT_DEG).toBe(-9)
+test('the thinking tilt turns each pixel about Prism’s pivot, 8 degrees to the left', () => {
+  expect(CURIOSITY_TILT_DEG).toBe(-8)
   // The pivot pixel stays put; a pixel high above it swings left, as Prism's head does.
   const [[px, py]] = tiltRects([[7.5, 9.5, 1, 1, 0]], -9).map(r => r)
   expect(Math.abs(px - 7.5)).toBeLessThan(0.01)
@@ -272,6 +272,19 @@ test('the thinking tilt turns each pixel -9 degrees about Prism’s pivot', () =
   // A 3 by 2 rect becomes six squares; no tilt leaves rects whole.
   expect(tiltRects([[0, 0, 3, 2, 1]], -9).length).toBe(6)
   expect(tiltRects([[0, 0, 3, 2, 1]], 0)).toEqual([[0, 0, 3, 2, 1]])
+})
+
+// Modified 2026-12-06: upright first, then the tilt.
+test('the separate curiosity reaction eases into the tilt and holds it', () => {
+  expect(curiosityTiltDeg(0)).toBe(0)
+  expect(curiosityTiltDeg(CURIOSITY_UPRIGHT_MS)).toBe(0)
+  const mid = curiosityTiltDeg(CURIOSITY_UPRIGHT_MS + CURIOSITY_TURN_MS / 2)
+  expect(mid).toBeLessThan(0)
+  expect(mid).toBeGreaterThan(CURIOSITY_TILT_DEG)
+  expect(curiosityTiltDeg(CURIOSITY_UPRIGHT_MS + CURIOSITY_TURN_MS)).toBe(CURIOSITY_TILT_DEG)
+  expect(curiosityTiltDeg(60_000)).toBe(CURIOSITY_TILT_DEG)
+  // Reduced motion shows the tilt without the turn.
+  expect(curiosityTiltDeg(0, true)).toBe(CURIOSITY_TILT_DEG)
 })
 
 test('as in Prism, the companion carrying the other idles pressed, its top where the rider stands', () => {
@@ -292,5 +305,5 @@ test('as in Prism, the companion carrying the other idles pressed, its top where
 })
 
 test('Claude蟹 thinks holding still', () => {
-  expect(CLEAN.clawd.thinking.frames.length).toBe(1)
+  expect(CLEAN.clawd.thinking.frames).toEqual([{ ms: 1200, rects: CLEAN.clawd.idle.frames[0].rects }])
 })

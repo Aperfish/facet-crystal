@@ -14,7 +14,8 @@
 // Modified 2026-12-06: the hop's lift on a smooth arc for the 60 fps clock.
 // Modified 2026-12-06: draw Prism's daily theater and eggs, which count as no one's activity.
 // Modified 2026-12-06: the dangle plays from the moment the companion is lifted, not by the clock.
-// Modified 2026-12-06: Claude蟹's question mark holds still over the whole thinking clip.
+// Modified 2026-12-06: the thinking pose and question mark hold still, while the
+// separate curiosity reaction eases into the tilt.
 // Modified 2026-12-06: as Prism, the companion carrying the other idles in its pressed pose.
 // Modified 2026-12-06: each tile's edges snapped to whole CSS px, so tiles that meet share an
 // edge and leave no seam.
@@ -27,9 +28,15 @@ import type { CatBubble, StageCue, StageProps } from './pets-stage'
 import { PIXEL_CLIPS, PIXEL_PALETTES } from './clean-pixels.js'
 import type { CatPixelClip, ClawdPixelClip, PixelClip } from './clean-pixels.js'
 import { PET_PROPS } from './pet-props.js'
+import { clawdQuestionPixels, PET_VIEW } from './pets.js'
 
 export type PetScheme = 'light' | 'dark'
 export type PetPalette = 'obsidian' | 'warm'
+
+const QUESTION_ART = {
+  dark: clawdQuestionPixels('dark'),
+  light: clawdQuestionPixels('light'),
+}
 
 export type PetTouchProps = StageProps & {
   petMode: Pet
@@ -84,8 +91,25 @@ function tile(left: number, top: number, right: number, bottom: number) {
   return { left: x0, top: y0, width: snapCols(right) - x0, height: snapRows(bottom) - y0 }
 }
 
-/** Prism turns Clawd's thinking pose -9 degrees about grid pixel (8, 10) (dual-mascot-rig.js). */
-export const THINK_TILT_DEG = -9
+/** The curiosity tilt is 8 degrees left about the stage pivot at (8, 10). */
+export const CURIOSITY_TILT_DEG = -8
+/** How long curiosity holds upright and how long it takes to tilt. */
+export const CURIOSITY_UPRIGHT_MS = 600
+export const CURIOSITY_TURN_MS = 250
+
+/**
+ * Curiosity eases from upright to the held tilt. Reduced motion shows the final angle.
+ */
+export function curiosityTiltDeg(elapsed: number, motionReduced = false): number {
+  if (motionReduced) return CURIOSITY_TILT_DEG
+  const t = Math.min(1, Math.max(0, (elapsed - CURIOSITY_UPRIGHT_MS) / CURIOSITY_TURN_MS))
+  return t === 0 ? 0 : CURIOSITY_TILT_DEG * t * t * (3 - 2 * t)
+}
+
+/** Whether to animate the separate curiosity reaction. */
+function isCuriosityTilt(id: PetId, pose: { clipName: string; mirror: boolean }): boolean {
+  return id === 'clawd' && pose.clipName === 'tilt' && !pose.mirror
+}
 const PIVOT = { x: 8, y: 10 }
 
 /**
@@ -173,7 +197,7 @@ const STAGE_ART: Record<string, { clawd: ClawdPixelClip; cat: CatPixelClip }> = 
   toolError: { clawd: 'wow', cat: 'idle' },
   typeWrite: { clawd: 'typing', cat: 'idle' },
   codeCopied: { clawd: 'typing', cat: 'idle' },
-  tilt: { clawd: 'thinking', cat: 'tilt' },
+  tilt: { clawd: 'tilt', cat: 'tilt' },
   feedDonut: { clawd: 'poke', cat: 'poke' },
   feedCoffee: { clawd: 'poke', cat: 'poke' },
   stack: { clawd: 'poke', cat: 'poke' },
@@ -188,7 +212,7 @@ const STAGE_ART: Record<string, { clawd: ClawdPixelClip; cat: CatPixelClip }> = 
   dailySnack: { clawd: 'poke', cat: 'poke' },
   dailyLook: { clawd: 'look', cat: 'look' },
   dailyGaze: { clawd: 'gaze', cat: 'gaze' },
-  dailyTilt: { clawd: 'thinking', cat: 'tilt' },
+  dailyTilt: { clawd: 'tilt', cat: 'tilt' },
   eggFire: { clawd: 'slashGoal', cat: 'happy' },
   eggCheer: { clawd: 'slashTeam', cat: 'salute' },
 }
@@ -276,8 +300,6 @@ function bubbleFor(
   }
 
   if (current === 'toolError') return symbol('bang')
-  // The question mark is thinking's alone: not a tilt to a question, not a lead over the work.
-  if (base === 'thinking' && pose === 'thinking') return symbol('question')
   const lead = current !== null ? leadSymbol(id, current) : null
   if (lead !== null) return symbol(lead)
   if (base === 'angry') return symbol('vein')
@@ -419,6 +441,8 @@ type LocalRuntime = {
   leads: Record<PetId, ActiveLead | null>
   /** When each companion was lifted (dragged or thrown), so its dangle starts at its first frame. */
   danglingSince: Record<PetId, number | null>
+  /** When each companion's curiosity reaction began. */
+  tiltingSince: Record<PetId, number | null>
   lastPaintKey: string
   /** Host time of the last tick or render: an unmounted instance stops touching it. */
   seenAt: number
@@ -478,6 +502,7 @@ const PetTouch: ClientModule<PetTouchProps, ClientState> = (props, surface) => {
       lastNonce,
       leads,
       danglingSince: { cat: null, clawd: null },
+      tiltingSince: { cat: null, clawd: null },
       lastPaintKey: '',
       seenAt: Date.now(),
       syncProps: () => undefined,
@@ -559,7 +584,11 @@ const PetTouch: ClientModule<PetTouchProps, ClientState> = (props, surface) => {
         const clip = lib.clips[petId][pose.clipName] ?? lib.clips[petId].idle!
         const fi = surface.isMotionReduced ? 0 : frameAt(clip, pose.clipElapsed)
         const bubble = bubbleFor(petId, pose.clipName, base, leads[petId], stage, now, surface.isMotionReduced)
-        parts.push(`${petId}:${pet.x.toFixed(2)},${pet.lift.toFixed(2)}:${pose.clipName}:${fi}:${pose.propKey}:${pose.liftPx}:${pose.mirror ? 1 : 0}:${bubble?.kind ?? ''}:${bubble?.glyph.y ?? ''}`)
+        const reacting = isCuriosityTilt(petId, pose)
+        runtime.tiltingSince[petId] = reacting ? (runtime.tiltingSince[petId] ?? now) : null
+        // The tilt in the key, so each step of the turn paints.
+        const tilt = reacting ? curiosityTiltDeg(now - runtime.tiltingSince[petId]!, surface.isMotionReduced).toFixed(1) : ''
+        parts.push(`${petId}:${pet.x.toFixed(2)},${pet.lift.toFixed(2)}:${pose.clipName}:${fi}:${pose.propKey}:${pose.liftPx}:${pose.mirror ? 1 : 0}:${bubble?.kind ?? ''}:${bubble?.glyph.y ?? ''}:${tilt}`)
       }
       return parts.join('|')
     }
@@ -702,9 +731,26 @@ const PetTouch: ClientModule<PetTouchProps, ClientState> = (props, surface) => {
     const fi = surface.isMotionReduced ? 0 : frameAt(clip, pose.clipElapsed)
     const sprite = clip.frames[fi] ?? clip.frames[0]
     const yShift = pose.liftPx * (CELL_H / 3)
-    // Clawd thinks with his head tilted, as Prism draws him; the clip itself is upright.
-    const tilted = id === 'clawd' && pose.clipName === 'thinking' && !pose.mirror
-    const rects = tilted ? tiltRects(sprite?.rects ?? [], THINK_TILT_DEG) : (sprite?.rects ?? [])
+    if (id === 'clawd' && pose.clipName === 'thinking') {
+      const left = originX + PET_VIEW.x * CELL_W
+      const top = originY + PET_VIEW.y * CELL_H - yShift
+      const at = tile(left, top, left + PET_VIEW.width * CELL_W, top + PET_VIEW.height * CELL_H)
+      children.push(
+        <Box key="clawd-bubble-question" position="absolute" {...at}>
+          {QUESTION_ART[props.scheme ?? 'dark'].map(([x, y, width, height, color], i) => (
+            <Box key={`clawd-question-pixel-${i}`} position="absolute"
+              left={x * CELL_W / 3} top={y * CELL_H / 3}
+              width={width * CELL_W / 3} height={height * CELL_H / 3} backgroundColor={color} />
+          ))}
+        </Box>,
+      )
+      continue
+    }
+    const tiltDeg = isCuriosityTilt(id, pose)
+      ? curiosityTiltDeg(rt.now - (rt.tiltingSince[id] ?? rt.now), surface.isMotionReduced)
+      : 0
+    const tilted = tiltDeg !== 0
+    const rects = tilted ? tiltRects(sprite?.rects ?? [], tiltDeg) : (sprite?.rects ?? [])
     const grow = tilted ? 0.12 : 0
     const bubble = bubbleFor(id, pose.clipName, base, rt.leads[id], rt.stage, rt.now, surface.isMotionReduced)
     const tones = tonesFor(id, props.scheme, props.palette)
@@ -739,14 +785,9 @@ const PetTouch: ClientModule<PetTouchProps, ClientState> = (props, surface) => {
       const { glyph: shape, kind } = bubble
       // Keep the sign above raised paws and inside the floating stage.
       const left = Math.max(0, Math.min(originX + shape.x * CELL_W, frame.columns - shape.width * CELL_W))
-      // The question mark stands still above the highest frame of the clip; other signs ride the sprite.
-      const topOf = (frameRects: readonly (readonly number[])[]) =>
-        frameRects.reduce((top, [, y]) => Math.min(top, y! - grow / 2), 0)
-      const spriteTop = id !== 'clawd'
-        ? Infinity
-        : kind === 'question'
-          ? clip.frames.reduce((top, f) => Math.min(top, topOf(tilted ? tiltRects(f.rects, THINK_TILT_DEG) : f.rects)), 0)
-          : topOf(rects)
+      const spriteTop = id === 'clawd'
+        ? rects.reduce((top, [, y]) => Math.min(top, y - grow / 2), 0)
+        : Infinity
       const glyphY = Math.min(shape.y - (pet.moving ? 2 : 0), spriteTop - shape.height - 1)
       const top = Math.max(0, originY + glyphY * CELL_H - yShift)
       const box = tile(left, top, left + shape.width * CELL_W, top + shape.height * CELL_H)

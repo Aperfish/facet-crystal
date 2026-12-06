@@ -10,17 +10,22 @@
 // Modified 2026-12-05: use Prism's rest and reaction timing, and keep a poked cat awake during work.
 // Modified 2026-12-05: draw stage motion, food props and duet poses using vector frames.
 // Modified 2026-12-06: use the same Shard, Mochi and props as the interactive stage.
+// Modified 2026-12-06: the companions doze after 3 minutes idle (2 in the quiet hours), not 45 s (30 s).
 
 import { PIXEL_CLIPS, PIXEL_PALETTES } from './clean-pixels.js'
-import { PET_PROPS } from './pet-props.js'
+import { CLAWD_QUESTION, PET_PROPS } from './pet-props.js'
 
 const LOOK_AT_MS = 25_000
 const CAT_AWAKE_MS = 20_000
 const CAT_LOAF_INTERVAL_MS = 9_000
 
 /** Prism dozes sooner during its 23:00–05:00 quiet hours. */
+/** Idle time before the companions doze: by day, and in the 23:00–05:00 quiet hours. */
+export const DOZE_DAY_MS = 180_000
+export const DOZE_NIGHT_MS = 120_000
+
 export function prismDozeMs(hour = new Date().getHours()) {
-  return hour >= 23 || hour < 5 ? 30_000 : 45_000
+  return hour >= 23 || hour < 5 ? DOZE_NIGHT_MS : DOZE_DAY_MS
 }
 
 const LEAD_MS = {
@@ -83,11 +88,61 @@ function stageLeadArt(lead, art, keys) {
   return art
 }
 
-/** Prism's head tilt while thinking: its stage turns the whole actor -9 degrees (startClip(actor, 'tilt', 1100, { rot: -9 })). */
-const THINKING_TURN = -9
+export const PET_VIEW = { x: -4, y: -10, width: 25, height: 23 }
+const PX = 3
+const SIZE = { width: PET_VIEW.width * PX, height: PET_VIEW.height * PX }
+const QUESTION_ANGLE = -3
+const QUESTION_PIVOT = { x: 8, y: 10 }
 
-const VIEW = { x: -4, y: -10, width: 25, height: 23 }
-const SIZE = { width: VIEW.width * 3, height: VIEW.height * 3 }
+function questionRects(scheme) {
+  const palette = PIXEL_PALETTES[scheme]
+  const { x, y, rows, colors } = CLAWD_QUESTION
+  const body = PIXEL_CLIPS.clawd.thinking.frames[0].rects
+    .map(([rx, ry, w, h, c]) => [rx, ry, w, h, palette[c]])
+  const ink = colors[scheme]
+  const glyph = rows.flatMap((row, dy) => [...row].flatMap((pixel, dx) =>
+    pixel === '.' ? [] : [[x + dx, y + dy, 1, 1, ink]]))
+  return [...body, ...glyph]
+}
+
+/** CSS-pixel runs within PET_VIEW. The Client surface draws the fixed SVG geometry as Boxes. */
+export function clawdQuestionPixels(scheme = 'dark') {
+  const rects = questionRects(scheme).reverse()
+  const radians = -QUESTION_ANGLE * Math.PI / 180
+  const cos = Math.cos(radians)
+  const sin = Math.sin(radians)
+  const runs = []
+  const open = new Map()
+  for (let row = 0; row < SIZE.height; row++) {
+    const dy = PET_VIEW.y + (row + 0.5) / PX - QUESTION_PIVOT.y
+    let start = 0
+    let previous
+    for (let col = 0; col <= SIZE.width; col++) {
+      const dx = PET_VIEW.x + (col + 0.5) / PX - QUESTION_PIVOT.x
+      const x = QUESTION_PIVOT.x + dx * cos - dy * sin
+      const y = QUESTION_PIVOT.y + dx * sin + dy * cos
+      const color = col === SIZE.width
+        ? undefined
+        : rects.find(([rx, ry, w, h]) => x >= rx && x < rx + w && y >= ry && y < ry + h)?.[4]
+      if (color === previous) continue
+      if (previous !== undefined) {
+        const width = col - start
+        const key = [start, width, previous].join(':')
+        const prior = open.get(key)
+        if (prior && prior[1] + prior[3] === row) {
+          prior[3]++
+        } else {
+          const rect = [start, row, width, 1, previous]
+          runs.push(rect)
+          open.set(key, rect)
+        }
+      }
+      start = col
+      previous = color
+    }
+  }
+  return runs
+}
 export const PET_SIZE = { clawd: SIZE, cat: SIZE }
 
 const pct = (ms, total) => ((Math.min(ms, total) * 100) / total).toFixed(4)
@@ -116,10 +171,10 @@ function clipArt(actor, name, palette, delay = 0, total = PIXEL_CLIPS[actor][nam
 
 /**
  * One actor's picture: `lead` (a clip, or null) plays once, then the tail, which is a loop
- * (`{ loop }`) or a plan of sections (`{ plan, total }`). `turn` turns the tail.
+ * (`{ loop }`) or a plan of sections (`{ plan, total }`).
  */
-function picture(actor, lead, tail, nonce, turn = 0, view = {}) {
-  const v = VIEW
+function picture(actor, lead, tail, nonce, view = {}) {
+  const v = PET_VIEW
   const palette = PIXEL_PALETTES[view.scheme ?? 'dark']
   const size = PET_SIZE[actor]
   const clips = PIXEL_CLIPS[actor]
@@ -150,7 +205,12 @@ function picture(actor, lead, tail, nonce, turn = 0, view = {}) {
   }
   let body
   if ('loop' in tail) {
-    body = use(tail.loop, tailDelay)
+    if (actor === 'clawd' && tail.loop === 'thinking') {
+      const art = pathsFor(questionRects(view.scheme ?? 'dark'))
+      body = `<g transform="rotate(${QUESTION_ANGLE} ${QUESTION_PIVOT.x} ${QUESTION_PIVOT.y})">${art}</g>`
+    } else {
+      body = use(tail.loop, tailDelay)
+    }
   } else {
     // One frame group per clip, even where it returns several times in a plan.
     body = [...new Set(tail.plan.map(([clip]) => clip))].map((clip, i) => {
@@ -171,12 +231,11 @@ function picture(actor, lead, tail, nonce, turn = 0, view = {}) {
       return `<g${face} style="opacity: ${still}; animation: sec${i} ${tail.total}ms step-end ${tailDelay}ms 1 forwards">${art}</g>`
     }).join('')
   }
-  const turned = turn ? `<g transform="rotate(${turn} 8 10)">${body}</g>` : body
   if (view.moving) {
     keys.push('@keyframes sway { 0% { transform: rotate(-10deg); } 100% { transform: rotate(10deg); } }')
-    parts.push(`<g style="transform-origin: 8px 3px; animation: sway 180ms ease-in-out infinite alternate">${turned}</g>`)
+    parts.push(`<g style="transform-origin: 8px 3px; animation: sway 180ms ease-in-out infinite alternate">${body}</g>`)
   } else {
-    parts.push(lead ? `<g style="animation: tail ${leadMs}ms step-end 1 forwards">${turned}</g>` : turned)
+    parts.push(lead ? `<g style="animation: tail ${leadMs}ms step-end 1 forwards">${body}</g>` : body)
   }
 
   return (
@@ -188,8 +247,8 @@ function picture(actor, lead, tail, nonce, turn = 0, view = {}) {
 }
 
 /** Clawd blinks, looks toward the cat, and dozes until work or a touch wakes it. */
-export function clawdSvg(base, lead = null, nonce = 0, dozeMs = 45_000, view = {}) {
-  if (view.moving) return picture('clawd', null, { loop: 'dangle' }, nonce, 0, view)
+export function clawdSvg(base, lead = null, nonce = 0, dozeMs = DOZE_DAY_MS, view = {}) {
+  if (view.moving) return picture('clawd', null, { loop: 'dangle' }, nonce, view)
   if (base === 'rest') {
     const afterLook = LOOK_AT_MS + PIXEL_CLIPS.clawd.look.ms
     return picture('clawd', lead, {
@@ -200,23 +259,23 @@ export function clawdSvg(base, lead = null, nonce = 0, dozeMs = 45_000, view = {
         ['sleeping', dozeMs, dozeMs],
       ],
       total: dozeMs,
-    }, nonce, 0, view)
+    }, nonce, view)
   }
-  return picture('clawd', lead, { loop: base }, nonce, base === 'thinking' ? THINKING_TURN : 0, view)
+  return picture('clawd', lead, { loop: base }, nonce, view)
 }
 
 /** The cat alternates nine seconds awake and nine seconds loafing until stage doze. */
 export function catSvg(base, lead = null, nonce = 0, dozeMs = 45_000, view = {}) {
-  if (view.moving) return picture('cat', null, { loop: 'dangle' }, nonce, 0, view)
+  if (view.moving) return picture('cat', null, { loop: 'dangle' }, nonce, view)
   if (base === 'asleep') {
     if (lead === 'poke' || lead === 'hop' || lead === 'tickle' || lead === 'feedDonut' || lead === 'feedCoffee') {
       const awakeAfterReaction = CAT_AWAKE_MS - LEAD_MS[lead]
       return picture('cat', lead, {
         plan: [['idle', 0, awakeAfterReaction], ['loaf', awakeAfterReaction, awakeAfterReaction]],
         total: awakeAfterReaction,
-      }, nonce, 0, view)
+      }, nonce, view)
     }
-    return picture('cat', lead, { loop: 'loaf' }, nonce, 0, view)
+    return picture('cat', lead, { loop: 'loaf' }, nonce, view)
   }
   const plan = []
   for (let from = 0; from < dozeMs; from += 2 * CAT_LOAF_INTERVAL_MS) {
@@ -230,5 +289,5 @@ export function catSvg(base, lead = null, nonce = 0, dozeMs = 45_000, view = {})
     if (endLoaf > endIdle) plan.push(['loaf', endIdle, endLoaf])
   }
   plan.push(['loaf', dozeMs, dozeMs])
-  return picture('cat', lead, { plan, total: dozeMs }, nonce, 0, view)
+  return picture('cat', lead, { plan, total: dozeMs }, nonce, view)
 }
