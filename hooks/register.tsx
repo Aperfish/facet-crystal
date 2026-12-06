@@ -8,12 +8,9 @@
 // Modified 2026-12-04: composer HUD (telemetry pill, context vial, quota), prism
 // rim, pixel companions, crystal run indicator and a right-click /btw row,
 // after Obsidian Prism.
-// Modified 2026-12-04: optional Clawd crab companion (clawd-sprites.js, personal use
-// only, not GPL: see NOTICE), driven by agy-claude-style's mascot states, with
-// its state machine (idle, look, thinking, typing, happy, sleeping, compacting,
-// error); Shard and Mochi stay as `/facet pets duo`.
-// Modified 2026-12-04: test build defaults to Prism's own pair, Clawd and the purple
-// cat (prism-clips.js, rendered from Prism's rig; personal use only, see NOTICE).
+// Modified 2026-12-06: bundle Shard and Mochi, with Shard also available alone.
+// Modified 2026-12-06: the footer's figures kept with the conversation, and on opening one again
+// its turns and steps counted from its transcript, not from this launch.
 // Modified 2026-12-04: the rest (idle, look, sleep) plays inside the SVG with no
 // timers; a click on the companions plays Prism's petting, spin hop or tickle.
 // Modified 2026-12-04: Clawd and the cat are drawn and clicked apart: Clawd acts out
@@ -65,6 +62,10 @@
 // Modified 2026-12-06: Prism's four motion levels (off, subtle: the glow standing still, standard:
 // moving without the reply's surge or a long task's echo, ultra), a 30 or 60 fps cap (two shader files),
 // a switch for Facet's right-click entries, and the defaults and ranges read from the table.
+// Modified 2026-12-06: session.start no longer waits on the usage figures, which follow once the
+// session is up.
+// Modified 2026-12-06: only posted stage cues reach the session; theater clips stay on the surface.
+// Modified 2026-12-06: shown as Facet crystal (the plugin id and /facet stay).
 //
 // This program is free software: you can redistribute it and/or modify it under
 // the terms of the GNU General Public License as published by the Free Software
@@ -73,11 +74,11 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, SessionMeasureInput, ThemeColors, ThemeSetArgs, ThemeStyle } from 'claude-code'
 
-import type { Actor, CatLead, ClawdLead, ExternalBackdrop, Lead, Palette, Parts, Phase, Pet, StageFrame, StageLead } from '../types'
-import { isStageDuet, readStageCue, readStageFrame, stageSize } from './pets-stage'
-import type { StageCue } from './pets-stage'
+import type { Actor, CatLead, ClawdLead, ExternalBackdrop, Lead, Palette, Parts, Phase, StageFrame, StageLead } from '../types'
+import { isStageDuet, readStageCue, readStageFrame, STAGE_MAX_ROWS, STAGE_MIN_ROWS, stageSize } from './pets-stage'
+import type { PostedCue } from './pets-stage'
 import type { CatBase } from './pets.js'
-import { DEFAULT_PET_MODE, LOCAL_PRISM_PETS, resolvePetMode } from './pet-mode.js'
+import { DEFAULT_PET_MODE, resolvePetMode } from './pet-mode.js'
 import type { PetTouchProps } from './pet-touch'
 import { EMPTY_TELEMETRY, rimSvg, streamSpeed } from './hud.js'
 import { addStep, EMPTY_SPLIT } from './panes-math.js'
@@ -202,7 +203,7 @@ function shift<K extends string>(actor: Actor<K>, kind?: K, now?: number): Actor
 }
 
 /** A stage gesture or duet plays over the current base. */
-function applyStageCue<K extends string>(actor: Actor<K>, cue: StageCue, now?: number): Actor<K | StageLead> {
+function applyStageCue<K extends string>(actor: Actor<K>, cue: PostedCue, now?: number): Actor<K | StageLead> {
   if (cue.kind === 'resumeIdle' && (actor.at !== actor.beat || !isStageDuet(actor.kind))) return actor
   return {
     ...actor,
@@ -236,7 +237,7 @@ const { default: DEFAULT_BLUR, min: BLUR_MIN = 0, max: BLUR_MAX = 64 } = SETTING
 const DEFAULT_AURA = SETTINGS_SCHEMA.aura.default as number
 
 const ABOUT =
-  'Facet — Claude Code port of Obsidian Prism by RMvdesi (github.com/RMvdesi/obsidian-prism), GPL-3.0-only. ' +
+  'Facet crystal — Claude Code port of Obsidian Prism by RMvdesi (github.com/RMvdesi/obsidian-prism), GPL-3.0-only. ' +
   'Not affiliated with or endorsed by RMvdesi, Anthropic or Google.'
 
 function modeInput(name: ModeName, accent: string | null = null) {
@@ -374,7 +375,7 @@ async function takeUsage(
     weekly: week === undefined ? null : week.percentUsed,
     fiveHourResetsAt: resetMs(five?.resetsAt),
     weeklyResetsAt: resetMs(week?.resetsAt),
-  }))
+  }), { lasts: 'transcript' })
   if (allowVialWarn && percent !== undefined && percent !== null && percent >= HIGH_VIAL_PERCENT) {
     const now = await clockNow($)
     if (now - lastVialWarnAt >= HIGH_VIAL_COOLDOWN_MS) {
@@ -386,6 +387,23 @@ async function takeUsage(
       }))
     }
   }
+}
+
+/**
+ * The footer's turns and steps for the whole conversation. Figures kept with it (lasts) come
+ * back on a resume; one kept by an older build, or none, gets its turns from the transcript's
+ * user prompts and its steps from the tool calls its rows hold (those since the last
+ * compaction). Tokens are not in the rows: they count on from what was kept.
+ */
+async function seedFromTranscript($: EngineInterface): Promise<void> {
+  const [turns, rows] = await Promise.all([$.session.turns(), $.session.messages()])
+  const steps = rows.reduce((sum, row) => sum + row.toolUses.length, 0)
+  await update(
+    $,
+    telemetry,
+    t => (turns <= t.turns && steps <= t.steps ? t : { ...t, turns: Math.max(t.turns, turns), steps: Math.max(t.steps, steps) }),
+    { lasts: 'transcript' },
+  )
 }
 
 function isRimTone(value: unknown): value is RimTone {
@@ -873,7 +891,7 @@ export async function runFacetCommand($: EngineInterface, args: string): Promise
       .map(([key, look]) => `  ${key === current ? '●' : '○'} ${key} — ${look.label}`)
       .join('\n')
 
-    return { text: `Facet looks:\n${list}\n\n/facet <look> · /facet usage | settings | about · /facet motion off|subtle|standard|ultra · /facet fps 30|60 · /facet hud|pets|spinner|fold|toolrows|menu|sound on|off · /facet pets ${LOCAL_PRISM_PETS ? 'prism|clawd|duo' : 'duo'} · /facet glass <10-90> · /facet blur <0-64> · /facet rim default|warm|cobalt|iris|amber|mono · /facet aura <0-100> · /facet accent follow|cobalt|iris|amber|mono · /facet corner sharp|balanced|soft · /facet bubble classic|prism|aura · /facet ripple off|home|on · /facet wallpaper <file.svg>|off · /facet sound tool on|off` }
+    return { text: `Facet looks:\n${list}\n\n/facet <look> · /facet usage | settings | about · /facet motion off|subtle|standard|ultra · /facet fps 30|60 · /facet hud|pets|spinner|fold|toolrows|menu|sound on|off · /facet pets duo|shard · /facet glass <10-90> · /facet blur <0-64> · /facet rim default|warm|cobalt|iris|amber|mono · /facet aura <0-100> · /facet accent follow|cobalt|iris|amber|mono · /facet corner sharp|balanced|soft · /facet bubble classic|prism|aura · /facet ripple off|home|on · /facet wallpaper <file.svg>|off · /facet sound tool on|off` }
   }
   if (first === 'usage') {
     const now = await clockNow($)
@@ -922,15 +940,13 @@ export async function runFacetCommand($: EngineInterface, args: string): Promise
 
     return { text: `Facet: right-click entries ${second}` }
   }
-  if (first === 'pets' && (second === 'prism' || second === 'clawd' || second === 'duo')) {
-    if (second !== 'duo' && !LOCAL_PRISM_PETS) {
-      return { text: 'Facet: this pet mode requires the local Prism art. See the test repository README.' }
-    }
-    const shown: Parts = { ...(await read($, parts)), pets: true, pet: second as Pet }
+  if (first === 'pets' && (second === 'duo' || second === 'shard' || second === 'prism' || second === 'clawd')) {
+    const pet = resolvePetMode(second)
+    const shown: Parts = { ...(await read($, parts)), pets: true, pet }
     await $.store.set(STORE_PARTS, shown)
     await update($, parts, () => shown)
 
-    return { text: `Facet: pets ${second}` }
+    return { text: `Facet: pets ${pet}` }
   }
   if (first === 'hud' || first === 'pets' || first === 'spinner' || first === 'fold' || first === 'toolrows') {
     if (second !== 'on' && second !== 'off') {
@@ -1123,11 +1139,14 @@ export const register: Register = (on, options) => {
     await apply($, true)
     await $.command.register({
       name: 'facet',
-      description: `Facet theme (Obsidian Prism port): obsidian | warm | obsidian-dark | daylight-crystal | warm-charcoal | warm-alabaster | motion off|subtle|standard|ultra | fps 30|60 | hud|pets|spinner|fold|toolrows|menu|sound on|off | pets ${LOCAL_PRISM_PETS ? 'prism|clawd|duo' : 'duo'} | glass <10-90> | blur <0-64> | rim <tone> | aura <0-100> | accent <tone> | corner sharp|balanced|soft | bubble classic|prism|aura | ripple off|home|on | wallpaper <file.svg>|off | sound tool on|off | about`,
+      description: `Facet theme (Obsidian Prism port): obsidian | warm | obsidian-dark | daylight-crystal | warm-charcoal | warm-alabaster | motion off|subtle|standard|ultra | fps 30|60 | hud|pets|spinner|fold|toolrows|menu|sound on|off | pets duo|shard | glass <10-90> | blur <0-64> | rim <tone> | aura <0-100> | accent <tone> | corner sharp|balanced|soft | bubble classic|prism|aura | ripple off|home|on | wallpaper <file.svg>|off | sound tool on|off | about`,
     })
     // The plugin's settings page: filled from the store the first time, read in after that.
     if (await syncSettingsPage($).catch(() => false)) await apply($)
-    await refreshUsage($, true).catch(() => undefined)
+    // The usage figures need nothing of the first frame: they come in once the session is up.
+    void refreshUsage($, true).catch(() => undefined)
+    // A conversation opened again: its turns and steps count from its start, not from this launch.
+    void seedFromTranscript($).catch(() => undefined)
 
     return next(e)
   })
@@ -1197,7 +1216,7 @@ export const register: Register = (on, options) => {
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
       const now = await clockNow($)
-      await update($, telemetry, t => ({ ...t, turns: t.turns + 1 }))
+      await update($, telemetry, t => ({ ...t, turns: t.turns + 1 }), { lasts: 'transcript' })
       await update($, phase, () => 'working' as Phase)
       // The conversation leaves the home screen: home-only ripples stop from here.
       await update($, homeScreen, () => false)
@@ -1214,8 +1233,8 @@ export const register: Register = (on, options) => {
   })
 
   on('tool.call', async ($, e, next) => {
-    const isBgWait = isBackgroundWaitTool(e.tool, e.input)
-    await update($, telemetry, t => ({ ...t, steps: t.steps + 1 }))
+    const isBgWait = isBackgroundWaitTool(e.tool, 'input' in e ? e.input : undefined)
+    await update($, telemetry, t => ({ ...t, steps: t.steps + 1 }), { lasts: 'transcript' })
     await update($, activeTools, n => n + 1)
     if (isBgWait) {
       bgToolCalls += 1
@@ -1323,7 +1342,7 @@ export const register: Register = (on, options) => {
       const speed = isMain ? streamSpeed(usage.output_tokens, firstAt, endAt) : null
       const streamed = speed !== null && firstAt !== undefined ? endAt - firstAt : null
       // The usage pane's own books: main and subagents apart, so the split never jumps.
-      await update($, usageBooks, books => addStep(books, isMain, usage, speed, streamed))
+      await update($, usageBooks, books => addStep(books, isMain, usage, speed, streamed), { lasts: 'transcript' })
       const input = usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens
       await update($, telemetry, t => ({
         ...t,
@@ -1333,7 +1352,7 @@ export const register: Register = (on, options) => {
         inputTotal: t.inputTotal + input,
         tps: speed ?? t.tps,
         ttft: isMain && firstAt !== undefined ? firstAt - startedAt : (t.ttft ?? null),
-      }))
+      }), { lasts: 'transcript' })
       if (isMain) {
         await refreshUsage($, true).catch(() => undefined)
       }
@@ -1466,7 +1485,7 @@ export const register: Register = (on, options) => {
   // Render the pixel companions in a zero-width floating BesidePrompt anchor so they perch
   // directly on the composer top edge with zero frosted background card.
   on('ui.render', { component: 'BesidePrompt' }, async ($, e, next) => {
-    if (e.surface !== 'desktop' || e.props.floatColumns < 16 || e.props.floatRows < 3.5) {
+    if (e.surface !== 'desktop' || e.props.floatColumns < 16 || e.props.floatRows < STAGE_MIN_ROWS) {
       return next(e)
     }
     const shown = await read($, parts)
@@ -1494,7 +1513,7 @@ export const register: Register = (on, options) => {
     const clawdLead = opening(leads.clawd, () => clawdBase === 'rest' || clawdBase === 'angry', now)
     const catLead = opening(leads.cat, kind => (kind === 'settle' ? catBase === 'asleep' : catBase === 'rest'), now)
     const dozeMs = prismDozeMs()
-    const bounds = stageSize(Math.min(44, Math.floor(e.props.floatColumns - 2)), Math.min(5.5, e.props.floatRows))
+    const bounds = stageSize(Math.min(44, Math.floor(e.props.floatColumns - 2)), Math.min(STAGE_MAX_ROWS, e.props.floatRows))
     const stage = await read($, prismStage)
     const controls: PetTouchProps = {
       ...bounds,

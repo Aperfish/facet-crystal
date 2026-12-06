@@ -7,19 +7,26 @@
 // Modified 2026-12-05: draw the original expression glyphs above the moving companion.
 // Modified 2026-12-05: wake the cat with its own 'wake' clip; derive a solo stage from petMode;
 // free the runtimes of unmounted instances; pick bubble ink per color scheme and palette; draw
-// Facet's own Shard and Mochi clips (clean-pixels.js) for petMode 'duo'; add Prism's spark,
-// note, vein and sweat bubbles.
+// Facet's own Shard and Mochi clips, and add spark, note, vein and sweat bubbles.
+// Modified 2026-12-06: all modes share Facet's sprite library and runtime props.
 // Modified 2026-12-05: Clawd's thinking pose tilts -9 degrees about Prism's pivot, as the
 // rig turns it (dual-mascot-rig.js), and the question mark shows only while he thinks.
+// Modified 2026-12-06: the hop's lift on a smooth arc for the 60 fps clock.
+// Modified 2026-12-06: draw Prism's daily theater and eggs, which count as no one's activity.
+// Modified 2026-12-06: the dangle plays from the moment the companion is lifted, not by the clock.
+// Modified 2026-12-06: Claude蟹's question mark holds still over the whole thinking clip.
+// Modified 2026-12-06: as Prism, the companion carrying the other idles in its pressed pose.
+// Modified 2026-12-06: each tile's edges snapped to whole CSS px, so tiles that meet share an
+// edge and leave no seam.
 
 import type { ClientModule, RenderElement } from 'claude-code'
 
 import type { Pet, PetId, StageFrame } from '../types'
-import { FRAME_MS, isStageDuet, PET_IDS, PetStage } from './pets-stage'
+import { FRAME_MS, isStageTheater, nextTick, PET_IDS, PetStage } from './pets-stage'
 import type { CatBubble, StageCue, StageProps } from './pets-stage'
-import { PIXEL_CLIPS, PIXEL_PALETTE } from './prism-pixels.js'
-import type { CatPixelClip, ClawdPixelClip, PixelClip } from './prism-pixels.js'
-import { PIXEL_CLIPS as CLEAN_CLIPS, PIXEL_PALETTES as CLEAN_PALETTES } from './clean-pixels.js'
+import { PIXEL_CLIPS, PIXEL_PALETTES } from './clean-pixels.js'
+import type { CatPixelClip, ClawdPixelClip, PixelClip } from './clean-pixels.js'
+import { PET_PROPS } from './pet-props.js'
 
 export type PetScheme = 'light' | 'dark'
 export type PetPalette = 'obsidian' | 'warm'
@@ -43,7 +50,7 @@ export type PetTouchProps = StageProps & {
 
 /** The stage's view of the props: solo unless told otherwise when only Clawd is shown. */
 export function stagePropsOf(p: PetTouchProps): PetTouchProps {
-  return { ...p, solo: p.solo ?? p.petMode === 'clawd' }
+  return { ...p, solo: p.solo ?? p.petMode === 'shard' }
 }
 
 /** The clip each companion wakes with: Clawd stretches, the cat has its own wake. */
@@ -52,16 +59,30 @@ export function wakeClip(id: PetId): 'stretch' | 'wake' {
 }
 
 type ClipTable = Readonly<Record<string, PixelClip>>
-type Library = { clips: { readonly clawd: ClipTable; readonly cat: ClipTable }; palette: readonly string[]; clean: boolean }
+type Library = { clips: { readonly clawd: ClipTable; readonly cat: ClipTable }; palette: readonly string[] }
 
-/** Prism's own pair by default; 'duo' draws Facet's own Shard (clawd slot) and Mochi (cat slot). */
-export function libraryFor(petMode: Pet, scheme: PetScheme = 'dark'): Library {
-  if (petMode === 'duo') return { clips: CLEAN_CLIPS, palette: CLEAN_PALETTES[scheme], clean: true }
-  return { clips: PIXEL_CLIPS, palette: PIXEL_PALETTE, clean: false }
+/** Every pet mode draws the same original clips, with a palette for the resolved scheme. */
+export function libraryFor(scheme: PetScheme = 'dark'): Library {
+  return { clips: PIXEL_CLIPS, palette: PIXEL_PALETTES[scheme] }
 }
 
-const CELL_W = 3 / 8
-const CELL_H = 3 / 20
+/** A sprite pixel in columns and rows: 3 CSS px on the desktop's 8 by 20 px cell, as Prism's PX. */
+export const CELL_W = 3 / 8
+export const CELL_H = 3 / 20
+/**
+ * An edge on a whole CSS px (an eighth of a column, a twentieth of a row). A tile's size is the
+ * distance between its snapped edges, so two tiles that meet get the very same edge: an edge on
+ * a fraction of a pixel (a quarter-pixel step, a size between whole pixels), rounded box by box,
+ * opened hairline seams.
+ */
+const snapCols = (columns: number) => Math.round(columns * 8) / 8
+const snapRows = (rows: number) => Math.round(rows * 20) / 20
+/** A tile from its edges in columns and rows, snapped. */
+function tile(left: number, top: number, right: number, bottom: number) {
+  const x0 = snapCols(left)
+  const y0 = snapRows(top)
+  return { left: x0, top: y0, width: snapCols(right) - x0, height: snapRows(bottom) - y0 }
+}
 
 /** Prism turns Clawd's thinking pose -9 degrees about grid pixel (8, 10) (dual-mascot-rig.js). */
 export const THINK_TILT_DEG = -9
@@ -134,11 +155,21 @@ const LEAD_MS: Record<string, number> = {
   slashGrill: 2600,
   slashLearnBulb: 2600,
   slashLearnBook: 2600,
+  dailyStretch: 1100,
+  dailyYawn: 1300,
+  dailyWave: 1500,
+  dailySpin: 1600,
+  dailySnack: 2200,
+  dailyLook: 2000,
+  dailyGaze: 1600,
+  dailyTilt: 1100,
+  eggFire: 2600,
+  eggCheer: 2800,
 }
 
 const STAGE_ART: Record<string, { clawd: ClawdPixelClip; cat: CatPixelClip }> = {
   happy: { clawd: 'happyHeart', cat: 'happy' },
-  error: { clawd: 'worry', cat: 'worry' },
+  error: { clawd: 'error', cat: 'worry' },
   toolError: { clawd: 'wow', cat: 'idle' },
   typeWrite: { clawd: 'typing', cat: 'idle' },
   codeCopied: { clawd: 'typing', cat: 'idle' },
@@ -150,16 +181,16 @@ const STAGE_ART: Record<string, { clawd: ClawdPixelClip; cat: CatPixelClip }> = 
   lookNod: { clawd: 'look', cat: 'look' },
   readAlong: { clawd: 'look', cat: 'look' },
   catRub: { clawd: 'look', cat: 'look' },
-}
-
-const PROP_COLORS: Record<string, string> = {
-  p: '#dc829b',
-  y: '#fed77f',
-  w: '#fff2dd',
-  n: '#86533d',
-  D: '#e7dad1',
-  m: '#b7a39c',
-  s: '#ab7c57',
+  dailyStretch: { clawd: 'stretch', cat: 'wake' },
+  dailyYawn: { clawd: 'yawn', cat: 'wake' },
+  dailyWave: { clawd: 'salute', cat: 'salute' },
+  dailySpin: { clawd: 'hop', cat: 'hop' },
+  dailySnack: { clawd: 'poke', cat: 'poke' },
+  dailyLook: { clawd: 'look', cat: 'look' },
+  dailyGaze: { clawd: 'gaze', cat: 'gaze' },
+  dailyTilt: { clawd: 'thinking', cat: 'tilt' },
+  eggFire: { clawd: 'slashGoal', cat: 'happy' },
+  eggCheer: { clawd: 'slashTeam', cat: 'salute' },
 }
 
 type ActiveLead = { kind: string; startedAt: number; ms: number; mirror: boolean }
@@ -178,45 +209,34 @@ function glyph(x: number, y: number, rows: readonly string[]): Glyph {
   return { x, y, width: rows[0]!.length, height: rows.length, pixels }
 }
 
-// Prism's symbol colors as baked into prism-pixels.js, and which tone each one is.
-const PRISM_INK = { clawd: '#9c958c', cat: '#a89fc4' } as const
-const PRISM_SYMBOL_TONE: Record<string, Tone> = {
-  '#9c958c': 'k', '#a89fc4': 'k', '#cc4f45': 'r', '#e8b64a': 'y', '#5b8fb9': 'B', '#6a8fd6': 'B', '#cfe3ee': 'b',
-}
-const SWEAT_COLORS: ReadonlySet<string> = new Set(['#5b8fb9', '#6a8fd6', '#cfe3ee'])
-
 const INK: Record<PetScheme, Record<PetPalette, Record<PetId, string>>> = {
-  dark: { obsidian: { ...PRISM_INK }, warm: { clawd: '#b3a898', cat: '#b4a9d6' } },
-  light: { obsidian: { clawd: '#4a4f5e', cat: '#5b4b9a' }, warm: { clawd: '#5c4a3a', cat: '#5e4a8e' } },
+  dark: { obsidian: { clawd: '#8fb4e8', cat: '#a89fc4' }, warm: { clawd: '#b3a898', cat: '#b4a9d6' } },
+  light: { obsidian: { clawd: '#2f5597', cat: '#5b4b9a' }, warm: { clawd: '#5c4a3a', cat: '#5e4a8e' } },
 }
-/** Shard's ink: a cool blue that reads on both glass tones. */
-const SHARD_INK: Record<PetScheme, string> = { dark: '#8fb4e8', light: '#2f5597' }
 const ACCENTS: Record<PetScheme, Omit<Tones, 'k'>> = {
   dark: { r: '#cc4f45', y: '#e8b64a', B: '#5b8fb9', b: '#cfe3ee' },
   light: { r: '#b8322a', y: '#a26f0c', B: '#2f6ea3', b: '#8dbfe4' },
 }
 
 /** Bubble colors for one companion: deeper on light schemes, warmer ink on the warm palette. */
-export function tonesFor(id: PetId, scheme: PetScheme = 'dark', palette: PetPalette = 'obsidian', clean = false): Tones {
-  const k = clean && id === 'clawd' ? SHARD_INK[scheme] : INK[scheme][palette][id]
-  return { k, ...ACCENTS[scheme] }
+export function tonesFor(id: PetId, scheme: PetScheme = 'dark', palette: PetPalette = 'obsidian'): Tones {
+  return { k: INK[scheme][palette][id], ...ACCENTS[scheme] }
 }
 
-// Original Prism SYMS from dual-mascot-rig.js, in sprite coordinates.
-const HEART = glyph(5, -7, ['.r.r.', 'rrrrr', '.rrr.', '..r..'])
-const BANG = glyph(6, -8, ['.r.', '.r.', '.r.', '...', '.r.'])
-const QUESTION = glyph(5, -9, ['.kkk.', 'k...k', '...k.', '..k..', '.....', '..k..'])
-const Z1 = glyph(10, -6, ['kkkk', '..k.', '.k..', 'kkkk'])
-const Z2 = glyph(12, -9, ['kkk', '.k.', 'kkk'])
-// Prism's spark, vein, note and sweat (dual-mascot-rig.js SYMS), at the same sprite offsets.
-const SPARK = glyph(5, -8, ['..y..', '..y..', 'yyyyy', '..y..', '..y..'])
-const VEIN = glyph(5, -7, ['.r.r.', 'rr.rr', '.....', 'rr.rr', '.r.r.'])
-const NOTE = glyph(5, -8, ['..kk.', '..k.k', '..k..', 'kkk..', 'kk...'])
-const SWEAT = glyph(13, -4, ['.B.', 'BbB', 'BbB', '.B.'])
+// Original runtime glyphs in sprite coordinates.
+const HEART = glyph(5, -7, ['.rr.rr.', 'rrrrrrr', '.rrrrr.', '..rrr..', '...r...'])
+const BANG = glyph(6, -8, ['.rr.', '.rr.', '..r.', '....', '..r.'])
+const QUESTION = glyph(5, -9, ['.kkk.', 'k...k', '...kk', '..kk.', '.....', '..kk.'])
+const Z1 = glyph(10, -6, ['kkkkk', '...k.', '..k..', '.k...', 'kkkkk'])
+const Z2 = glyph(12, -9, ['kkkk', '..k.', '.k..', 'kkkk'])
+const SPARK = glyph(5, -8, ['...y...', '..yy...', '.yyyyy.', '...yy..', '...y...'])
+const VEIN = glyph(5, -7, ['r...r', '.r.r.', '.....', '.r.r.', 'r...r'])
+const NOTE = glyph(5, -8, ['..kk.', '..k.k', '..k.k', '.kk..', 'kk...'])
+const SWEAT = glyph(13, -4, ['.B..', '.BB.', 'BbBB', '.BB.'])
 const DOZE = [
   { ...Z2, x: 12, y: -3 },
   { ...Z1, x: 13, y: -7 },
-  glyph(14, -12, ['kkkkk', '...k.', '..k..', '.k...', 'kkkkk']),
+  glyph(14, -12, ['kkkkkk', '....k.', '...k..', '..k...', '.k....', 'kkkkkk']),
 ] as const
 
 const SYMBOL_GLYPHS: Record<Exclude<BubbleKind, 'sleep'>, Glyph> = {
@@ -234,6 +254,9 @@ export function leadSymbol(id: PetId, kind: string): Exclude<BubbleKind, 'sleep'
     case 'chatGreet': return id === 'clawd' ? 'note' : 'heart'
     case 'happyHeart': case 'poke': return id === 'clawd' ? 'heart' : null
     case 'wow': return id === 'clawd' ? 'bang' : null
+    case 'dailyWave': case 'dailySpin': case 'eggFire': case 'eggCheer': return 'spark'
+    case 'dailySnack': return id === 'cat' ? 'heart' : 'note'
+    case 'dailyTilt': return id === 'cat' ? 'question' : null
     default: return null
   }
 }
@@ -264,50 +287,6 @@ function bubbleFor(
   return frame ? { kind: 'sleep', glyph: frame } : null
 }
 
-/** Some legacy body clips already contain symbol pixels above the head. */
-function isBakedSymbol(id: PetId, clip: string, y: number, color: string, hasBubble: boolean): boolean {
-  if (hasBubble && y < 0 && (clip === 'worry' || clip === 'error') && SWEAT_COLORS.has(color)) return true
-  if (y >= -2) return false
-  const ink = PRISM_INK[id]
-  if (clip === 'thinking' || clip === 'sleeping' || clip === 'loaf' || (id === 'cat' && clip === 'settle')) {
-    return color === ink
-  }
-  if (!hasBubble) return false
-  if (clip === 'poke' || clip === 'wow' || clip === 'happyHeart' || clip === 'angry' || (id === 'cat' && clip === 'look')) {
-    return color === '#cc4f45'
-  }
-  if (clip === 'hop' || clip === 'happy' || clip === 'salute') return color === '#e8b64a'
-  return (clip === 'tickle' || clip === 'look') && color === ink
-}
-
-/** A symbol Prism baked into a body clip, recolored for the scheme; other pixels keep their color. */
-function inked(clip: string, y: number, color: string, tones: Tones): string {
-  if (y >= 0 || clip.startsWith('slash')) return color
-  const tone = PRISM_SYMBOL_TONE[color]
-  return tone === undefined ? color : tones[tone]
-}
-
-function parsePropRows(rows: readonly string[], ox: number, oy: number): [number, number, string][] {
-  const out: [number, number, string][] = []
-  for (let r = 0; r < rows.length; r++) {
-    const line = rows[r] ?? ''
-    for (let c = 0; c < line.length; c++) {
-      const ch = line[c]
-      if (ch !== undefined && ch !== '.' && PROP_COLORS[ch] !== undefined) {
-        out.push([ox + c, oy + r, PROP_COLORS[ch]])
-      }
-    }
-  }
-  return out
-}
-
-const DONUT_WHOLE = parsePropRows(['.ppp.', 'pywpp', 'pp.pn', 'nnnnn', '.nnn.'], 10, 4)
-const DONUT_BITE = parsePropRows(['.pp..', 'pyw..', 'pp.pn', 'nnnnn', '.nnn.'], 10, 4)
-const COFFEE_CUP = parsePropRows(['DDDDD.', 'DnnnDD', 'DnnnD.', '.DDD..'], 9, 5)
-const STEAM_A = parsePropRows(['.m..m.', 'm..m..'], 9, 3)
-const STEAM_B = parsePropRows(['m..m..', '.m..m.'], 9, 3)
-const BOOK_PROP = parsePropRows(['ww.s.ww', 'wnnsnnw', 'sssssss', '.ss.ss.'], 4, 6)
-
 function frameAt(clip: PixelClip, elapsedMs: number): number {
   if (clip.frames.length <= 1) return 0
   let t = ((elapsedMs % clip.ms) + clip.ms) % clip.ms
@@ -319,13 +298,23 @@ function frameAt(clip: PixelClip, elapsedMs: number): number {
   return clip.frames.length - 1
 }
 
-function hopLiftPx(elapsedMs: number, totalMs: number): number {
+/**
+ * The hop's lift in thirds of a sprite pixel: Prism's 0, 2, 4, 2, 0 steps over the middle of the
+ * lead, drawn as the arc they stood for, a sixth of a pixel at a time so 60 fps shows the rise.
+ */
+export function hopLiftPx(elapsedMs: number, totalMs: number): number {
   const p = elapsedMs / Math.max(1, totalMs)
-  if (p < 0.29) return 0
-  if (p < 0.43) return 2
-  if (p < 0.57) return 4
-  if (p < 0.71) return 2
-  return 0
+  if (p <= 0.29 || p >= 0.71) return 0
+  return Math.round(4 * Math.sin((Math.PI * (p - 0.29)) / 0.42) * 2) / 2
+}
+
+/**
+ * Prism's stack: the companion with the other standing on it idles pressed down (Prism's squash
+ * under a rider) instead of its idle or look. Libraries without a pressed clip keep the idle.
+ */
+export function underRider<P extends { clipName: string }>(pose: P, carrying: boolean, clips: Record<string, unknown>): P {
+  if (!carrying || clips.pressed === undefined) return pose
+  return pose.clipName === 'idle' || pose.clipName === 'look' ? { ...pose, clipName: 'pressed' } : pose
 }
 
 function wakeLead(id: PetId, now: number): ActiveLead {
@@ -344,11 +333,12 @@ function resolveActorPose(
   catAwakeUntil: number,
   dozeMs: number,
   moving: boolean,
+  dangleElapsed: number,
   motionReduced: boolean,
   clips: Library['clips'] = PIXEL_CLIPS,
 ): { clipName: string; clipElapsed: number; propKey: string; liftPx: number; mirror: boolean } {
   if (moving) {
-    return { clipName: 'dangle', clipElapsed: now, propKey: '', liftPx: 0, mirror: false }
+    return { clipName: 'dangle', clipElapsed: dangleElapsed, propKey: '', liftPx: 0, mirror: false }
   }
   if (active !== null && now - active.startedAt < active.ms) {
     const elapsed = now - active.startedAt
@@ -358,13 +348,13 @@ function resolveActorPose(
     }
     const mapped = STAGE_ART[active.kind]?.[id] ?? active.kind
     const liftPx =
-      active.kind === 'hop' || active.kind === 'happy' || active.kind === 'slashBoost'
+      active.kind === 'hop' || active.kind === 'happy' || active.kind === 'slashBoost' || active.kind === 'dailySpin'
         ? hopLiftPx(elapsed, active.ms)
         : active.kind === 'codeCopied' && elapsed < 180
           ? -1
           : 0
     let propKey = ''
-    if (active.kind === 'feedDonut') {
+    if (active.kind === 'feedDonut' || active.kind === 'dailySnack') {
       propKey = elapsed < active.ms * 0.29 ? 'donut0' : elapsed < active.ms * 0.5 ? 'donut1' : ''
     } else if (active.kind === 'feedCoffee') {
       propKey = elapsed % 600 < 300 ? 'coffee0' : 'coffee1'
@@ -427,6 +417,8 @@ type LocalRuntime = {
   lastBase: Record<PetId, string>
   lastNonce: Record<PetId, number>
   leads: Record<PetId, ActiveLead | null>
+  /** When each companion was lifted (dragged or thrown), so its dangle starts at its first frame. */
+  danglingSince: Record<PetId, number | null>
   lastPaintKey: string
   /** Host time of the last tick or render: an unmounted instance stops touching it. */
   seenAt: number
@@ -458,15 +450,6 @@ export function petRuntimeCount(): number {
   return runtimes.size
 }
 
-function propPixels(propKey: string): [number, number, string][] {
-  if (propKey === 'donut0') return DONUT_WHOLE
-  if (propKey === 'donut1') return DONUT_BITE
-  if (propKey === 'coffee0') return [...COFFEE_CUP, ...STEAM_A]
-  if (propKey === 'coffee1') return [...COFFEE_CUP, ...STEAM_B]
-  if (propKey === 'book') return BOOK_PROP
-  return []
-}
-
 const PetTouch: ClientModule<PetTouchProps, ClientState> = (props, surface) => {
   const { Box } = surface.elements
 
@@ -494,6 +477,7 @@ const PetTouch: ClientModule<PetTouchProps, ClientState> = (props, surface) => {
       lastBase,
       lastNonce,
       leads,
+      danglingSince: { cat: null, clawd: null },
       lastPaintKey: '',
       seenAt: Date.now(),
       syncProps: () => undefined,
@@ -559,17 +543,19 @@ const PetTouch: ClientModule<PetTouchProps, ClientState> = (props, surface) => {
     }
 
     const computeKey = (frame: StageFrame, now: number, p: PetTouchProps) => {
-      const lib = libraryFor(p.petMode, p.scheme)
+      const lib = libraryFor(p.scheme)
       const parts: string[] = [p.petMode, p.scheme ?? '', p.palette ?? '']
       for (const petId of PET_IDS) {
-        if (p.petMode === 'clawd' && petId === 'cat') continue
+        if (p.petMode === 'shard' && petId === 'cat') continue
         const pet = frame[petId]
         const base = petId === 'cat' ? p.catBase : p.clawdBase
-        const pose = resolveActorPose(
+        runtime.danglingSince[petId] = pet.moving ? (runtime.danglingSince[petId] ?? now) : null
+        const pose = underRider(resolveActorPose(
           petId, base, leads[petId], now, runtime.lastActivityAt,
-          runtime.dozing, runtime.dozeStartedAt, runtime.catAwakeUntil, p.dozeMs, pet.moving, surface.isMotionReduced,
+          runtime.dozing, runtime.dozeStartedAt, runtime.catAwakeUntil, p.dozeMs,
+          pet.moving, now - (runtime.danglingSince[petId] ?? now), surface.isMotionReduced,
           lib.clips,
-        )
+        ), frame.rider !== null && frame.rider !== petId, lib.clips[petId])
         const clip = lib.clips[petId][pose.clipName] ?? lib.clips[petId].idle!
         const fi = surface.isMotionReduced ? 0 : frameAt(clip, pose.clipElapsed)
         const bubble = bubbleFor(petId, pose.clipName, base, leads[petId], stage, now, surface.isMotionReduced)
@@ -611,7 +597,7 @@ const PetTouch: ClientModule<PetTouchProps, ClientState> = (props, surface) => {
         runtime.lastPointerActAt = runtime.now
         markActivity(runtime.now, true, p)
         if (event.type === 'down') {
-          if (p.petMode === 'clawd' && stage.hit(point) !== 'clawd') return
+          if (p.petMode === 'shard' && stage.hit(point) !== 'clawd') return
           if (stage.hit(point) === 'cat') runtime.catAwakeUntil = runtime.now + CAT_AWAKE_MS
           if (event.button === 'right' || (event.button === 'left' && event.shift)) stage.feed(point, 'feedDonut')
           else if (event.button === 'left' && event.alt) stage.feed(point, 'feedCoffee')
@@ -634,7 +620,7 @@ const PetTouch: ClientModule<PetTouchProps, ClientState> = (props, surface) => {
       }
       runtime.seenAt = Date.now()
       const p = runtime.latest
-      runtime.now += FRAME_MS
+      runtime.now = nextTick(runtime.now)
       syncProps(p, runtime.now)
       if (!runtime.wasFocused && surface.isWindowFocused) {
         markActivity(runtime.now, true, p)
@@ -654,7 +640,7 @@ const PetTouch: ClientModule<PetTouchProps, ClientState> = (props, surface) => {
             ms: LEAD_MS[cue.kind] ?? 1100,
             mirror: cue.mirror,
           }
-          if (!isStageDuet(cue.kind)) {
+          if (!isStageTheater(cue.kind)) {
             markActivity(runtime.now, false, p)
           }
           if (cue.kind === 'poke' && petId === 'cat' && p.catBase === 'asleep') {
@@ -679,7 +665,7 @@ const PetTouch: ClientModule<PetTouchProps, ClientState> = (props, surface) => {
 
       // The impact pose has already started locally; keep idle duets local so they never replay on remount.
       const postCue = (cue: StageCue | undefined) =>
-        cue && cue.kind !== 'land' && cue.kind !== 'resumeIdle' && !isStageDuet(cue.kind) ? cue : null
+        cue && cue.kind !== 'land' && cue.kind !== 'resumeIdle' && !isStageTheater(cue.kind) ? cue : null
       const cat = postCue(cues.cat)
       const clawd = postCue(cues.clawd)
       if (frame || cat || clawd) surface.post({ type: 'stage', frame, cues: { cat, clawd } })
@@ -695,22 +681,23 @@ const PetTouch: ClientModule<PetTouchProps, ClientState> = (props, surface) => {
   }
 
   const frame = rt.stage.frame
-  const lib = libraryFor(props.petMode, props.scheme)
+  const lib = libraryFor(props.scheme)
   const children: RenderElement[] = []
   const order: readonly PetId[] = frame.rider === 'cat' ? ['clawd', 'cat'] : PET_IDS
 
   for (const id of order) {
-    if (props.petMode === 'clawd' && id === 'cat') continue
+    if (props.petMode === 'shard' && id === 'cat') continue
     const pet = frame[id]
     const originX = pet.x - 8 * CELL_W
     const originY = frame.rows - pet.lift - 10 * CELL_H
 
     const base = id === 'cat' ? props.catBase : props.clawdBase
-    const pose = resolveActorPose(
+    const pose = underRider(resolveActorPose(
       id, base, rt.leads[id], rt.now, rt.lastActivityAt,
-      rt.dozing, rt.dozeStartedAt, rt.catAwakeUntil, props.dozeMs, pet.moving, surface.isMotionReduced,
+      rt.dozing, rt.dozeStartedAt, rt.catAwakeUntil, props.dozeMs,
+      pet.moving, rt.now - (rt.danglingSince[id] ?? rt.now), surface.isMotionReduced,
       lib.clips,
-    )
+    ), frame.rider !== null && frame.rider !== id, lib.clips[id])
     const clip = lib.clips[id][pose.clipName] ?? lib.clips[id].idle!
     const fi = surface.isMotionReduced ? 0 : frameAt(clip, pose.clipElapsed)
     const sprite = clip.frames[fi] ?? clip.frames[0]
@@ -720,60 +707,54 @@ const PetTouch: ClientModule<PetTouchProps, ClientState> = (props, surface) => {
     const rects = tilted ? tiltRects(sprite?.rects ?? [], THINK_TILT_DEG) : (sprite?.rects ?? [])
     const grow = tilted ? 0.12 : 0
     const bubble = bubbleFor(id, pose.clipName, base, rt.leads[id], rt.stage, rt.now, surface.isMotionReduced)
-    const tones = tonesFor(id, props.scheme, props.palette, lib.clean)
+    const tones = tonesFor(id, props.scheme, props.palette)
 
     for (let i = 0; i < rects.length; i++) {
       const [rx, ry, rw, rh, cidx] = rects[i]!
-      const raw = lib.palette[cidx]
-      if (raw === undefined || (!lib.clean && isBakedSymbol(id, pose.clipName, ry, raw, bubble !== null))) continue
-      const color = lib.clean ? raw : inked(pose.clipName, ry, raw, tones)
+      const color = lib.palette[cidx]
+      if (color === undefined) continue
       const drawX = pose.mirror ? 16 - (rx + rw) : rx
-      children.push(
-        <Box
-          key={`${id}-${i}`}
-          position="absolute"
-          left={originX + (drawX - grow / 2) * CELL_W}
-          top={originY + (ry - grow / 2) * CELL_H - yShift}
-          width={(rw + grow) * CELL_W}
-          height={(rh + grow) * CELL_H}
-          backgroundColor={color}
-        />,
+      const at = tile(
+        originX + (drawX - grow / 2) * CELL_W,
+        originY + (ry - grow / 2) * CELL_H - yShift,
+        originX + (drawX + rw + grow / 2) * CELL_W,
+        originY + (ry + rh + grow / 2) * CELL_H - yShift,
       )
+      children.push(<Box key={`${id}-${i}`} position="absolute" {...at} backgroundColor={color} />)
     }
 
-    const propsExtra = propPixels(pose.propKey)
+    const propsExtra = PET_PROPS[pose.propKey] ?? []
     for (let i = 0; i < propsExtra.length; i++) {
       const [px, py, color] = propsExtra[i]!
       const drawX = pose.mirror ? 16 - (px + 1) : px
-      children.push(
-        <Box
-          key={`${id}-prop-${i}`}
-          position="absolute"
-          left={originX + drawX * CELL_W}
-          top={originY + py * CELL_H - yShift}
-          width={CELL_W}
-          height={CELL_H}
-          backgroundColor={color}
-        />,
+      const at = tile(
+        originX + drawX * CELL_W,
+        originY + py * CELL_H - yShift,
+        originX + (drawX + 1) * CELL_W,
+        originY + (py + 1) * CELL_H - yShift,
       )
+      children.push(<Box key={`${id}-prop-${i}`} position="absolute" {...at} backgroundColor={color} />)
     }
     if (bubble) {
       const { glyph: shape, kind } = bubble
       // Keep the sign above raised paws and inside the floating stage.
       const left = Math.max(0, Math.min(originX + shape.x * CELL_W, frame.columns - shape.width * CELL_W))
-      const top = Math.max(0, originY + (shape.y - (pet.moving ? 2 : 0)) * CELL_H - yShift)
+      // The question mark stands still above the highest frame of the clip; other signs ride the sprite.
+      const topOf = (frameRects: readonly (readonly number[])[]) =>
+        frameRects.reduce((top, [, y]) => Math.min(top, y! - grow / 2), 0)
+      const spriteTop = id !== 'clawd'
+        ? Infinity
+        : kind === 'question'
+          ? clip.frames.reduce((top, f) => Math.min(top, topOf(tilted ? tiltRects(f.rects, THINK_TILT_DEG) : f.rects)), 0)
+          : topOf(rects)
+      const glyphY = Math.min(shape.y - (pet.moving ? 2 : 0), spriteTop - shape.height - 1)
+      const top = Math.max(0, originY + glyphY * CELL_H - yShift)
+      const box = tile(left, top, left + shape.width * CELL_W, top + shape.height * CELL_H)
       children.push(
-        <Box
-          key={`${id}-bubble-${kind}`}
-          position="absolute"
-          top={top}
-          left={left}
-          width={shape.width * CELL_W}
-          height={shape.height * CELL_H}
-        >
+        <Box key={`${id}-bubble-${kind}`} position="absolute" {...box}>
           {shape.pixels.map(([x, y, tone], i) => (
-            <Box key={`${id}-bubble-pixel-${i}`} position="absolute" top={y * CELL_H} left={x * CELL_W}
-              width={CELL_W} height={CELL_H} backgroundColor={tones[tone]} />
+            <Box key={`${id}-bubble-pixel-${i}`} position="absolute"
+              {...tile(x * CELL_W, y * CELL_H, (x + 1) * CELL_W, (y + 1) * CELL_H)} backgroundColor={tones[tone]} />
           ))}
         </Box>,
       )

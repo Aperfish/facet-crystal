@@ -5,27 +5,25 @@
 // the stored values' fallbacks, the export and the import, as PRISM_SETTINGS_SCHEMA does in Prism.
 // Modified 2026-12-05: the plugin's userConfig fields (Desktop Settings → Plugins → Facet → Settings)
 // drawn from the same table, and the page's values read back through it.
+// Modified 2026-12-06: shown as Facet crystal (the plugin id and /facet stay).
 // Modified 2026-12-06: Prism's four motion levels, a frame-rate cap (the shader's 30 or 60) and
 // the right-click menu switch; Prism's motionLevel, targetFps and contextMenu read on import.
 
 import { RIM_TONES } from './backdrop.js'
 import { ACCENT_TONES, CORNER_PRESETS, DEFAULT_ACCENT, DEFAULT_CORNER, DEFAULT_LOOK, LOOKS } from './palettes.js'
-import { DEFAULT_PET_MODE, LOCAL_PRISM_PETS, resolvePetMode } from './pet-mode.js'
+import { DEFAULT_PET_MODE, PET_MODE_ALIASES, PET_MODES, resolvePetMode } from './pet-mode.js'
 
 const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k)
 const isObj = v => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 /** Where each part switch lives: inside the stored `parts` object, not a store key of its own. */
 export const PART_KEYS = ['hud', 'pets', 'spinner', 'fold', 'toolrows']
-const PET_MODES = LOCAL_PRISM_PETS ? ['prism', 'clawd', 'duo'] : ['duo']
-const PET_LABELS = { prism: 'Prism（Clawd + 猫）', clawd: 'Clawd', duo: 'Shard + Mochi' }
 const RIM_LABELS = { default: '默认', warm: '暖光', cobalt: '钴蓝', iris: '鸢尾紫', amber: '琥珀', mono: '素灰' }
-/** Prism's motionLevel. Off: no backdrop. Subtle: the glow, standing still. Standard: the glow
- * moves, without pointer ripples or the reply's surge and echo. Ultra: everything. */
 export const MOTION_LEVELS = ['off', 'subtle', 'standard', 'ultra']
 const MOTION_LABELS = { off: '关闭', subtle: '克制', standard: '标准', ultra: '完整' }
 /** The shader's frame rates: Desktop takes 30 or 60 alone (Prism's 60 to native). */
 export const FRAME_RATES = ['30', '60']
+const PET_LABELS = { duo: 'Claude蟹 + Gemini猫', shard: 'Claude蟹' }
 
 const onOff = v => (v ? 'on' : 'off')
 const opts = (values, label = String) => values.map(value => [value, label(value)])
@@ -101,10 +99,9 @@ export const SETTINGS_SCHEMA = Object.freeze({
     command: v => `rim ${v}`,
   },
   pet: {
-    kind: 'enum', allowed: PET_MODES, default: DEFAULT_PET_MODE, aliases: LOCAL_PRISM_PETS ? {} : { prism: 'duo', clawd: 'duo' },
-    control: 'segment', title: '桌宠角色', desc: '本地美术才有 Prism 的 Clawd 和猫。',
+    kind: 'enum', allowed: PET_MODES, default: DEFAULT_PET_MODE, aliases: PET_MODE_ALIASES,
+    control: 'segment', title: '桌宠角色', desc: '选择双宠或仅显示 Claude蟹。',
     options: PET_MODES.map(value => [value, PET_LABELS[value]]),
-    hidden: !LOCAL_PRISM_PETS,
     command: v => `pets ${resolvePetMode(v)}`,
   },
   pets: {
@@ -129,7 +126,7 @@ export const SETTINGS_SCHEMA = Object.freeze({
   },
   menu: {
     kind: 'bool', default: true,
-    control: 'switch', title: '右键菜单', desc: '右键菜单里的「/btw 追问选中内容」和打开 Facet 用量、设置的入口。',
+    control: 'switch', title: '右键菜单', desc: '右键菜单里的「/btw 追问选中内容」和打开 Facet crystal 用量、设置的入口。',
     command: v => `menu ${onOff(v)}`,
   },
   hud: {
@@ -244,10 +241,9 @@ export function commandsFor(patch, current) {
   const out = []
 
   for (const key of SETTINGS_KEYS) {
-    if (!hasOwn(patch, key) || patch[key] === current[key]) continue
-    // A hidden pet choice is never sent: without the local art /facet pets prism refuses.
-    if (SETTINGS_SCHEMA[key].hidden && key === 'pet') continue
-    out.push(SETTINGS_SCHEMA[key].command(patch[key]))
+    if (!hasOwn(patch, key)) continue
+    const value = key === 'pet' ? resolvePetMode(patch[key]) : patch[key]
+    if (value !== current[key]) out.push(SETTINGS_SCHEMA[key].command(value))
   }
   return out
 }

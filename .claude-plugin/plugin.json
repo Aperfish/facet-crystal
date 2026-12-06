@@ -1,7 +1,8 @@
 {
   "name": "facet",
-  "version": "0.2.0-test.2",
-  "description": "Facet: Obsidian Prism's four themes (Obsidian Dark, Daylight Crystal, Warm Charcoal, Warm Alabaster) and horizon glow, ported to the Claude Code desktop app. GPL-3.0-only.",
+  "displayName": "Facet crystal",
+  "version": "0.3.0",
+  "description": "Facet crystal: Obsidian Prism's four themes (Obsidian Dark, Daylight Crystal, Warm Charcoal, Warm Alabaster) and horizon glow, ported to the Claude Code desktop app. GPL-3.0-only.",
   "license": "GPL-3.0-only",
   "author": {
     "name": "Facet contributors"
@@ -128,7 +129,7 @@
     "menu": {
       "type": "boolean",
       "title": "工作区 · 右键菜单",
-      "description": "右键菜单里的「/btw 追问选中内容」和打开 Facet 用量、设置的入口。",
+      "description": "右键菜单里的「/btw 追问选中内容」和打开 Facet crystal 用量、设置的入口。",
       "default": true
     },
     "hud": {

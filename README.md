@@ -1,10 +1,8 @@
-# Facet
-
-This local development copy combines the settings work from PR #1 with the local R4 features and the original companions.
+# Facet crystal
 
 Obsidian Prism's four themes and horizon glow, ported to the Claude Code desktop app as a mod.
 
-> Facet is a derivative of [Obsidian Prism](https://github.com/RMvdesi/obsidian-prism) by **RMvdesi**, licensed GPL-3.0-only.
+> Facet crystal (plugin id `facet`, command `/facet`) is a derivative of [Obsidian Prism](https://github.com/RMvdesi/obsidian-prism) by **RMvdesi**, licensed GPL-3.0-only.
 > It is not an official Obsidian Prism release and is not affiliated with or endorsed by RMvdesi, Anthropic or Google.
 > See [NOTICE](./NOTICE) and [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
 
@@ -26,17 +24,21 @@ claude plugin test .
 claude --plugin-dir .
 ```
 
-The first two commands run locally. A development session loaded with `--plugin-dir` writes the version-matched SDK declarations into `.claude-plugin/types/`. To reproduce the bundled Shard and Mochi art, run `python -I tools/build_clean_pixels.py hooks/clean-pixels.js`.
+The first two commands run locally. A development session loaded with `--plugin-dir` writes the version-matched SDK declarations into `.claude-plugin/types/`. To reproduce the bundled Claude蟹 and Gemini猫 art, run `python -I tools/build_facet_pets.py hooks/clean-pixels.js`.
 
-### Clawd and the purple cat for local testing
+### Companions
 
-The GitHub test build ships Shard and Mochi. If you already have an authorized local copy of the original Facet build, you can use its original companion pixels in a separate local test directory. Run this from the checkout with Python 3.10 or later.
+Claude蟹 is a tall terracotta pixel crab with slim vertical eyes, and Gemini猫 is a purple cat. Use
+`/facet pets duo` for both companions (the default) or `/facet pets shard`
+for Claude蟹 alone. Older `prism` and `clawd` settings select these modes,
+respectively.
+
+With Pillow installed, render the bundled dark and light sprite atlases to
+an existing output directory.
 
 ```sh
-python tools/prepare_local_pets.py PATH_TO_EXISTING_FACET PATH_TO_NEW_LOCAL_COPY
+python tools/preview_facet_pets.py PATH_TO_OUTPUT_DIRECTORY
 ```
-
-Load the new directory in place of the shared build and run `/facet pets prism` to select Clawd and the purple cat. `/facet pets clawd` selects Clawd alone, and `/facet pets duo` switches back to Shard and Mochi. Keep the resulting directory local.
 
 ## Looks
 
@@ -77,7 +79,7 @@ The choice is saved across sessions.
 - The horizon glow and dot field, redrawn as an SVG backdrop with slow motion. The animation stops when the system's reduced-motion setting is on.
 
 - Speed and token figures on the footer's own row, beside the model and effort: turns and steps, tok/s (over streamed time), time to first token, tokens and cache hit rate, centered under the message box on a wide window. Context and quota, with a time-to-limit guess, are in the usage pane (`/facet usage`). A prism rim line on the message box shimmers while Claude works. `/facet hud on|off`.
-- Two pixel companions above the message box. Shard acts out the turn, then idles, looks around and dozes. Mochi follows its own idle and sleep cycle. Click one for a pat or a spin hop, or click four times for a tickle. Toggle the companions with `/facet pets on|off`.
+- Two pixel companions above the message box. Claude蟹 acts out the turn, then idles, looks around and dozes. Gemini猫 follows its own idle and sleep cycle. Click one for a pat or a spin hop, or click four times for a tickle. Toggle the companions with `/facet pets on|off`.
 - Long code blocks in replies (48 lines or more) get a fold pill, as in Prism.
 - A turning prism crystal as the working indicator. `/facet spinner on|off`.
 - Right-click selected text → "/btw 追问选中内容", which starts a side question about it.

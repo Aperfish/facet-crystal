@@ -6,14 +6,22 @@
 // Modified 2026-12-05: time the cat's pointer expressions independently of software turns.
 // Modified 2026-12-05: a solo stage (one companion shown) runs no duets, stacks and nudges
 // nothing onto the hidden partner, and never hits it.
+// Modified 2026-12-06: the frame clock at 60 fps.
+// Modified 2026-12-06: a stage up to 12 rows tall, so the companions can be carried higher.
+// Modified 2026-12-06: Prism's daily theater: when no duet plays, one companion in turn plays a
+// weighted pick of its daily clips (yawns and stretches thrice as likely late at night), or now and
+// then an egg; a solo stage plays them too.
 
-import type { PetId, StageDuet, StageLead, StageSize, StagePet, StageFrame } from '../types'
+import type { PetId, StageDaily, StageDuet, StageLead, StageSize, StagePet, StageFrame } from '../types'
 
 export type StageAction = StageLead | 'resumeIdle'
 
 export type CatBubble = 'heart' | 'bang' | 'question'
 
-export type StageCue = { kind: StageAction; idleMs: number | null; mirror: boolean }
+/** A cue the stage raises: an action, or a clip of its own theater, which stays on the surface. */
+export type StageCue = { kind: StageAction | StageDaily; idleMs: number | null; mirror: boolean }
+/** A cue the surface posts to the session: never a theater clip. */
+export type PostedCue = StageCue & { kind: StageAction }
 
 export type StageProps = StageSize & {
   busy: boolean
@@ -40,7 +48,20 @@ type Duet = { kind: StageDuet; start: number; catFrom: number; catTo: number; gr
 
 export const PET_IDS = ['cat', 'clawd'] as const
 export const PET_COLS = { cat: 6, clawd: 7.5 }
-export const FRAME_MS = 20
+/** The stage's height in rows, least and most: the most is how high a companion can be carried. */
+export const STAGE_MIN_ROWS = 3.5
+export const STAGE_MAX_ROWS = 12
+/**
+ * One frame of the companions' clock: 16 ms, a whole number the surface's frame clock keeps
+ * exactly (16.67 would round up to 17 and fall behind a 60 Hz display), so every display frame
+ * at 60 fps gets a step. The physics counts in seconds, so speeds hold.
+ */
+export const FRAME_MS = 16
+
+/** The clock one frame on. */
+export function nextTick(now: number): number {
+  return now + FRAME_MS
+}
 const PET_GAP = 1.875
 const HIT_ROWS = 2.5
 const PERCH = 1.25
@@ -56,7 +77,7 @@ const maxLift = (size: StageSize) => Math.max(0, size.rows - 3.25)
 const petX = (id: PetId, x: number, columns: number) => clamp(x, PET_COLS[id] / 2, columns - PET_COLS[id] / 2)
 
 export function stageSize(columns: number, rows: number): StageSize {
-  return { columns: clamp(columns, 16, 44), rows: clamp(rows, 3.5, 5.5) }
+  return { columns: clamp(columns, 16, 44), rows: clamp(rows, STAGE_MIN_ROWS, STAGE_MAX_ROWS) }
 }
 
 export function homeStage({ columns, rows }: StageSize): StageFrame {
@@ -86,6 +107,8 @@ export class PetStage {
   private cues: Partial<Record<PetId, StageCue>> = {}
   private clicks: Record<PetId, number[]> = { cat: [], clawd: [] }
   private nextClick: Record<PetId, 'poke' | 'hop'> = { cat: 'poke', clawd: 'poke' }
+  /** Whose turn the next daily clip is, as Prism's theaterCursor. */
+  private theaterCursor = 0
 
   constructor(props: StageProps) {
     this.props = props
@@ -218,7 +241,7 @@ export class PetStage {
   }
 
   step(focused: boolean, motionReduced: boolean) {
-    this.now += FRAME_MS
+    this.now = nextTick(this.now)
     if (!focused || motionReduced) {
       this.stopDuet()
       for (const id of PET_IDS) {
@@ -241,7 +264,7 @@ export class PetStage {
       const motion = this.flight[id]
       if (motion) this.fly(id, motion)
     }
-    if (focused && !motionReduced && !this.props.busy && this.props.solo !== true && !this.grip && !this.flight.cat && !this.flight.clawd && !this.frame.rider) {
+    if (focused && !motionReduced && !this.props.busy && !this.grip && !this.flight.cat && !this.flight.clawd && !this.frame.rider) {
       this.theater()
     }
     const cues = this.cues
@@ -266,7 +289,7 @@ export class PetStage {
     }
   }
 
-  private cue(id: PetId, kind: StageAction, idleMs: number | null = null) {
+  private cue(id: PetId, kind: StageAction | StageDaily, idleMs: number | null = null) {
     const left = this.frame[id].x > this.frame[other(id)].x
     this.cues[id] = { kind, idleMs, mirror: id === 'cat' ? !left : left }
   }
@@ -394,7 +417,16 @@ export class PetStage {
     // Leave enough time for a full duet before the band's own doze animation, and match Prism's 30% duet chance.
     if (this.now < this.showAt || idleMs + 2560 >= this.props.dozeMs) return
     this.showAt = this.now + 4600 + Math.random() * 2600
-    if (Math.random() >= 0.3) return
+    const solo = this.props.solo === true
+    if (solo || Math.random() >= 0.3) {
+      // Prism's other 70%: one companion, each in turn, plays a daily clip, or one time in 16 an egg.
+      const ids: readonly PetId[] = solo ? ['clawd'] : PET_IDS
+      const id = ids[this.theaterCursor % ids.length]!
+      this.theaterCursor += 1
+      const kind = Math.random() < 0.06 ? EGGS[Math.floor(Math.random() * EGGS.length)]! : pickDaily(id, new Date().getHours())
+      this.cue(id, kind, idleMs)
+      return
+    }
     const roll = Math.random()
     const kind = roll < 0.4 ? 'chatGreet' : roll < 0.65 ? 'lookNod' : roll < 0.85 ? 'catRub' : 'readAlong'
     const catFrom = this.frame.cat.x
@@ -423,8 +455,39 @@ export function isStageDuet(kind: string | null): boolean {
   return kind === 'chatGreet' || kind === 'lookNod' || kind === 'catRub' || kind === 'readAlong'
 }
 
-export function readStageCue(input: unknown): StageCue | null {
-  const cue = input as Partial<StageCue> | null
+/**
+ * Prism's daily pools (DAILY_POOL), cast from the clips Facet draws: its letter, plant, butterfly
+ * and walk have no art here, so the pools keep the rest and add a look about and a gaze. Weights
+ * as Prism's DAILY_WEIGHTS.
+ */
+export const DAILY_POOL: Record<PetId, readonly (readonly [StageDaily, number])[]> = {
+  clawd: [['dailyStretch', 1], ['dailyYawn', 0.6], ['dailyWave', 1.3], ['dailySpin', 1], ['dailySnack', 1], ['dailyLook', 1], ['dailyGaze', 1]],
+  cat: [['dailyStretch', 1.1], ['dailySpin', 1], ['dailySnack', 1], ['dailyLook', 1], ['dailyGaze', 1], ['dailyTilt', 1], ['dailyWave', 1]],
+}
+const NIGHT_BOOST: ReadonlySet<StageDaily> = new Set<StageDaily>(['dailyStretch', 'dailyYawn'])
+/** Prism's eggs (onFire, cheerSticks) by the scenes Facet has for them. */
+export const EGGS: readonly StageDaily[] = ['eggFire', 'eggCheer']
+
+/** A weighted pick from `id`'s daily pool; from 23:00 to 5:00 yawns and stretches count thrice. */
+export function pickDaily(id: PetId, hour: number, roll = Math.random()): StageDaily {
+  const night = hour >= 23 || hour < 5
+  const pool = DAILY_POOL[id]
+  const weights = pool.map(([kind, weight]) => weight * (night && NIGHT_BOOST.has(kind) ? 3 : 1))
+  let left = roll * weights.reduce((sum, w) => sum + w, 0)
+  for (let i = 0; i < pool.length; i++) {
+    left -= weights[i]!
+    if (left < 0) return pool[i]![0]
+  }
+  return pool[pool.length - 1]![0]
+}
+
+/** A clip the stage plays on its own (a duet, a daily clip, an egg): no one's activity, kept local. */
+export function isStageTheater(kind: string | null): boolean {
+  return isStageDuet(kind) || (kind !== null && (kind.startsWith('daily') || kind.startsWith('egg')))
+}
+
+export function readStageCue(input: unknown): PostedCue | null {
+  const cue = input as Partial<PostedCue> | null
   if (!cue || typeof cue.kind !== 'string' || !STAGE_ACTIONS.has(cue.kind) || typeof cue.mirror !== 'boolean') return null
   if (cue.idleMs !== null && (typeof cue.idleMs !== 'number' || !Number.isFinite(cue.idleMs) || cue.idleMs < 0 || cue.idleMs > 60_000)) return null
   return { kind: cue.kind, idleMs: cue.idleMs, mirror: cue.mirror }
@@ -434,7 +497,7 @@ export function readStageFrame(input: unknown): StageFrame | null {
   const frame = input as Partial<StageFrame> | null
   if (!frame || typeof frame.columns !== 'number' || typeof frame.rows !== 'number') return null
   const { columns, rows, rider, cat, clawd } = frame
-  if (!Number.isFinite(columns) || !Number.isFinite(rows) || columns < 16 || columns > 44 || rows < 3.5 || rows > 5.5) return null
+  if (!Number.isFinite(columns) || !Number.isFinite(rows) || columns < 16 || columns > 44 || rows < STAGE_MIN_ROWS || rows > STAGE_MAX_ROWS) return null
   if (rider !== null && rider !== 'cat' && rider !== 'clawd') return null
   const valid = (pet: StagePet | undefined) => pet && Number.isFinite(pet.x) && Number.isFinite(pet.lift) &&
     pet.x >= 0 && pet.x <= columns && pet.lift >= 0 && pet.lift <= maxLift({ columns, rows }) + 0.001 &&

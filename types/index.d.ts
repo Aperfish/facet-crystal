@@ -53,11 +53,16 @@ export type ExternalBackdrop = { plugin: string; scene: string }
 
 /** What the turn is doing, which the companions act out. */
 export type Phase = 'idle' | 'working' | 'done' | 'error' | 'look' | 'sleeping' | 'compacting'
-export type Pet = 'prism' | 'clawd' | 'duo'
+/** Modified 2026-12-06: choose Shard with Mochi or Shard alone. */
+export type Pet = 'duo' | 'shard'
 
 /** Poses and positions shared by the desktop stage and its render hook. */
 export type PetId = 'cat' | 'clawd'
 export type StageDuet = 'chatGreet' | 'lookNod' | 'readAlong' | 'catRub'
+/** Modified 2026-12-06: Prism's solo daily theater and its rare eggs, played by one companion at a time. */
+export type StageDaily =
+  | 'dailyStretch' | 'dailyYawn' | 'dailyWave' | 'dailySpin' | 'dailySnack' | 'dailyLook' | 'dailyGaze' | 'dailyTilt'
+  | 'eggFire' | 'eggCheer'
 export type StageLead = 'poke' | 'hop' | 'tickle' | 'feedDonut' | 'feedCoffee' | 'land' | 'stack' | StageDuet
 export type StageSize = { columns: number; rows: number }
 export type StagePet = { x: number; lift: number; moving: boolean }

@@ -19,14 +19,17 @@ import type { Register } from 'claude-code'
 
 import type { Parts, Telemetry } from '../types'
 import { EMPTY_TELEMETRY, formatTokens } from './hud.js'
+import { DEFAULT_PET_MODE } from './pet-mode.js'
 
 const telemetry = atom({ plugin: 'facet', key: 'telemetry' } as const, EMPTY_TELEMETRY)
 const parts = atom({ plugin: 'facet', key: 'parts' } as const, {
   hud: true,
   pets: true,
   spinner: true,
-  pet: 'prism',
-} as Parts)
+  fold: true,
+  toolrows: true,
+  pet: DEFAULT_PET_MODE,
+} satisfies Parts)
 
 /** Between the two groups: two em spaces, which a line of text keeps where plain spaces fold. */
 export const GROUP_GAP = '  '

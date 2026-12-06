@@ -46,6 +46,7 @@ import {
 } from './status-ring.js'
 import type { RingState, RingVariant } from './status-ring.js'
 import { STORE_MENU } from './settings-schema.js'
+import { DEFAULT_PET_MODE } from './pet-mode.js'
 
 /** The same parts atom as register.tsx's; `fold` and `toolrows` switch these decorations. */
 const parts = atom({ plugin: 'facet', key: 'parts' } as const, {
@@ -54,8 +55,8 @@ const parts = atom({ plugin: 'facet', key: 'parts' } as const, {
   spinner: true,
   fold: true,
   toolrows: true,
-  pet: 'prism',
-} as Parts)
+  pet: DEFAULT_PET_MODE,
+} satisfies Parts)
 
 const palette = atom({ plugin: 'facet', key: 'palette' } as const, 'obsidian' as Palette)
 const waitingBg = atom({ plugin: 'facet', key: 'waitingBg' } as const, false)

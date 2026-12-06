@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Facet — Claude Code desktop port of Obsidian Prism (https://github.com/RMvdesi/obsidian-prism)
-// Modified 2026-12-05: default to Facet's redistributable companion art.
-export const LOCAL_PRISM_PETS = true
-export const DEFAULT_PET_MODE = LOCAL_PRISM_PETS ? 'prism' : 'duo'
+// Modified 2026-12-06: ship the original duo and preserve the older solo setting.
+export const PET_MODES = ['duo', 'shard']
+export const PET_MODE_ALIASES = { prism: 'duo', clawd: 'shard' }
+export const DEFAULT_PET_MODE = 'duo'
 
-/** Keep older settings usable when a checkout has only the bundled art. */
+/** Migrate the former local-art modes while preserving the number of companions. */
 export function resolvePetMode(mode) {
-  return LOCAL_PRISM_PETS && (mode === 'prism' || mode === 'clawd') ? mode : 'duo'
+  return mode === 'shard' || mode === 'clawd' ? 'shard' : DEFAULT_PET_MODE
 }

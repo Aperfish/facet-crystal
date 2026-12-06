@@ -7,13 +7,17 @@
 // Modified 2026-12-05: cover original expression glyphs, pointer tracking and reduced motion.
 // Modified 2026-12-05: the question mark is thinking's alone; Clawd thinks tilted, and works
 // while a tool call streams.
+// Modified 2026-12-06: verify the bundled companions, fallback SVGs and legacy solo mode.
+// Modified 2026-12-06: waits counted in frames of the 60 fps clock.
+// Modified 2026-12-06: sizes read from the stage's own cell and row limits; tiles sit on whole
+// CSS px, so a tile is where its pixel is to within half a px.
 // @ts-nocheck: the test stubs answer only the fields the mod reads.
 import { expect, test } from 'claude-code/testing'
 
-import { CLAWD } from './clawd-sprites.js'
 import { catSvg, clawdSvg, prismDozeMs } from './pets.js'
-import { FRAME_MS, homeStage, PetStage, stageSize } from './pets-stage'
-import { PIXEL_CLIPS } from './prism-pixels.js'
+import { FRAME_MS, homeStage, PetStage, STAGE_MAX_ROWS, stageSize } from './pets-stage'
+import { CELL_H, CELL_W } from './pet-touch'
+import { PIXEL_CLIPS } from './clean-pixels.js'
 import { companionsSvg } from './companions.js'
 import { formatTokens, pillSegments, rimSvg } from './hud.js'
 import { SETTINGS_PANE, SETTINGS_TITLE, USAGE_PANE, USAGE_TITLE } from './panes-ids.js'
@@ -29,7 +33,7 @@ const BESIDE = {
   plugin: 'facet',
   surface: 'desktop',
   component: 'BesidePrompt',
-  props: { maxColumns: 0, floatRows: 6, floatColumns: 80, isWorking: false },
+  props: { maxColumns: 0, floatRows: 8, floatColumns: 80, isWorking: false },
 } as const
 
 /** What the engine answers beneath the mod for a turn's start and end. */
@@ -42,7 +46,9 @@ function turns(on) {
 const alts = async ui => (await ui.findAll({ type: 'Svg' })).map(svg => svg.props.alt)
 
 const STAGE = 'facet-pet-stage'
-const home = homeStage(stageSize(Math.min(44, Math.floor(BESIDE.props.floatColumns - 2)), Math.min(5.5, BESIDE.props.floatRows)))
+/** The clock moved on to the first frame at or after `ms`, whatever the frame rate. */
+const onFrames = (ms: number) => Math.ceil(ms / FRAME_MS - 1e-6) * FRAME_MS
+const home = homeStage(stageSize(Math.min(44, Math.floor(BESIDE.props.floatColumns - 2)), Math.min(STAGE_MAX_ROWS, BESIDE.props.floatRows)))
 
 async function stageProps(ui) {
   const client = await ui.find({ type: 'Client', key: STAGE })
@@ -73,7 +79,7 @@ test('AbovePrompt leaves no frosted pet card, and BesidePrompt floats Clawd left
   expect(floatBox?.props?.anchor).toBe('above')
   expect(floatBox?.props?.bottom).toBe(0)
   const p = await stageProps(ui)
-  expect(p?.petMode).toBe('prism')
+  expect(p?.petMode).toBe('duo')
   expect(p?.clawdBase).toBe('rest')
   expect(p?.catBase).toBe('rest')
   expect((await ui.findAll({ type: 'Box', in: STAGE })).some(b => typeof b.props?.backgroundColor === 'string')).toBe(true)
@@ -201,7 +207,7 @@ test('holding a pet plays the heart and releasing does not play a second gesture
   const point = petPoint('cat')
 
   await ui.pointer({ ...point, type: 'down' })
-  await ui.advance(360)
+  await ui.advance(onFrames(360))
   const nonceAfterHold = (await stageProps(ui))?.catNonce
   expect((await stageProps(ui))?.catLead).toBe('poke')
   await ui.pointer({ ...point, type: 'up' })
@@ -237,10 +243,10 @@ async function spriteShape(ui, id) {
   const [first] = tiles
   const unit = (value: number, pitch: number) => Math.round(value / pitch)
   return tiles.map(({ props }) => [
-    unit(props.left - first.props.left, 3 / 8),
-    unit(props.top - first.props.top, 3 / 20),
-    unit(props.width, 3 / 8),
-    unit(props.height, 3 / 20),
+    unit(props.left - first.props.left, CELL_W),
+    unit(props.top - first.props.top, CELL_H),
+    unit(props.width, CELL_W),
+    unit(props.height, CELL_H),
   ])
 }
 
@@ -250,7 +256,8 @@ function expectedShape(rects) {
 
 test('the Client follows the pointer, animates both dangle rigs, then saves each flat landing', async ($, on) => {
   // Reset between companions and leave room on the floor, clear of the stacking target.
-  const startFrame = { ...home, cat: { ...home.cat, x: 16 }, clawd: { ...home.clawd, x: 34 } }
+  // Each is thrown toward its own wall, away from the other: Clawd left, the cat right.
+  const startFrame = { ...home, cat: { ...home.cat, x: 32 }, clawd: { ...home.clawd, x: 12 } }
   let saved = { value: startFrame, version: 1 }
   on('state.get', (_, event, next) => event.key === 'prismStage' ? { value: saved } : next(event))
   on('state.set', (_, event, next) => {
@@ -264,7 +271,8 @@ test('the Client follows the pointer, animates both dangle rigs, then saves each
     const initial = await stageProps(ui)
     const start = initial.initial?.[id] ?? home[id]
     const point = { ...petPoint(id), x: Math.floor(start.x) }
-    const lifted = { ...point, x: point.x - 4, y: point.y - 1 }
+    const away = id === 'clawd' ? -4 : 4
+    const lifted = { ...point, x: point.x + away, y: point.y - 1 }
     const firstKey = `${id}-0`
     await ui.pointer({ ...point, type: 'down' })
     await ui.pointer({ ...lifted, type: 'move' })
@@ -272,12 +280,12 @@ test('the Client follows the pointer, animates both dangle rigs, then saves each
     const dangle = PIXEL_CLIPS[id].dangle.frames[0].rects
     const [x, y] = dangle[0]
     const tile = await ui.find({ type: 'Box', key: firstKey, in: STAGE })
-    expect(Math.abs(tile.props.left - (start.x - 4 + (x - 8) * (3 / 8)))).toBeLessThan(0.001)
-    expect(Math.abs(tile.props.top - (home.rows - 1 + (y - 10) * (3 / 20)))).toBeLessThan(0.001)
+    expect(Math.abs(tile.props.left - (start.x + away + (x - 8) * CELL_W))).toBeLessThan(1 / 16 + 0.001)
+    expect(Math.abs(tile.props.top - (home.rows - 1 + (y - 10) * CELL_H))).toBeLessThan(1 / 40 + 0.001)
     expect(await spriteShape(ui, id)).toEqual(expectedShape(dangle))
 
-    await ui.advance(200 - FRAME_MS)
-    expect(await spriteShape(ui, id)).toEqual(expectedShape(PIXEL_CLIPS[id].dangle.frames[2].rects))
+    await ui.advance(onFrames(PIXEL_CLIPS[id].dangle.frames[0].ms) - FRAME_MS)
+    expect(await spriteShape(ui, id)).toEqual(expectedShape(PIXEL_CLIPS[id].dangle.frames[1].rects))
     expect((await stageProps(ui)).initial).toEqual(initial.initial)
 
     await ui.pointer({ ...lifted, type: 'up' })
@@ -309,7 +317,7 @@ test('the cat and Clawd use the original daylight and overnight doze thresholds'
   expect(clawdSvg('rest', 'hop')).toContain('animation: hop-height 700ms')
 })
 
-test('/facet pets duo brings back Shard and Mochi, and /facet usage|settings open panes', async ($, on) => {
+test('/facet pets duo draws Shard and Mochi, and /facet usage|settings open panes', async ($, on) => {
   const opened = []
   on('store.set', () => ({ value: undefined }))
   on('ui.open', (_, e) => {
@@ -320,8 +328,14 @@ test('/facet pets duo brings back Shard and Mochi, and /facet usage|settings ope
   const ui = await $.ui.mount(BESIDE)
 
   expect((await stageProps(ui))?.petMode).toBe('duo')
-  expect((await ui.findAll({ type: 'Box', in: STAGE })).some(b => b.props?.backgroundColor === '#5cc6fc')).toBe(true)
+  expect((await ui.findAll({ type: 'Box', in: STAGE })).some(b => b.props?.backgroundColor === '#d97757')).toBe(true)
   await ui.unmount()
+
+  await $.command.run({ command: 'facet', args: 'pets clawd' })
+  const solo = await $.ui.mount(BESIDE)
+  expect((await stageProps(solo))?.petMode).toBe('shard')
+  expect(await solo.find({ type: 'Box', key: 'cat-0', in: STAGE })).toBeUndefined()
+  await solo.unmount()
 
   await $.command.run({ command: 'facet', args: 'usage' })
   await $.command.run({ command: 'facet', args: 'settings' })
@@ -383,7 +397,7 @@ test('band art stays pure vector', () => {
     const clawd = ['rest', 'thinking', 'typing', 'compacting'].flatMap(base =>
       [null, 'happy', 'error', ...gestures].map(lead => clawdSvg(base, lead)))
     const cat = ['rest', 'asleep'].flatMap(base => [null, 'wake', 'settle', ...gestures].map(lead => catSvg(base, lead)))
-    for (const svg of [rimSvg(palette, true), companionsSvg({ palette, mode: 'working' }), ...Object.values(CLAWD), ...clawd, ...cat]) {
+    for (const svg of [rimSvg(palette, true), companionsSvg({ palette, mode: 'working' }), ...clawd, ...cat]) {
       expect(svg).not.toContain('<image')
       expect(svg).not.toContain('href')
       expect(svg).not.toContain('script')
@@ -579,7 +593,7 @@ test('cat taps alternate surprise and curiosity, and petting shows a single hear
   expect(await bubble(ui, 'cat', 'bang')).toBeUndefined()
   const point = petPoint('cat')
   await ui.pointer({ ...point, type: 'down' })
-  await ui.advance(360)
+  await ui.advance(onFrames(360))
   expect(await bubble(ui, 'cat', 'heart')).toBeDefined()
   const boxes = await ui.findAll({ type: 'Box', in: STAGE })
   expect(boxes.filter(box => box.props.key === 'cat-bubble-heart')).toHaveLength(1)
@@ -669,7 +683,7 @@ test('thinking Clawd shows the question mark and Prism’s -9 degree tilt; a str
   expect(await bubble(ui, 'clawd', 'question')).toBeDefined()
   // Tilted, each grid pixel draws as its own slightly oversized square.
   const pixel = await ui.find({ type: 'Box', key: 'clawd-0', in: STAGE })
-  expect(Math.round(pixel.props.width * 1000)).toBe(Math.round(1.12 * (3 / 8) * 1000))
+  expect(Math.abs(pixel.props.width - 1.12 * CELL_W)).toBeLessThan(1 / 8 + 0.001)
 
   await step.next()
   expect((await stageProps(ui))?.clawdBase).toBe('typing')

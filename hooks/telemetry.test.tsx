@@ -5,6 +5,8 @@
 // streamed time, time to first token, pushed usage, compaction, pace and reset countdowns.
 // Modified 2026-12-05: the footer keeps speed and tokens only; context and quota are checked
 // where they are kept, for the usage pane.
+// Modified 2026-12-06: the figures are kept with the conversation, and an opened conversation
+// counts its turns and steps from its transcript.
 // @ts-nocheck: the test stubs answer only the fields the mod reads.
 import { expect, test } from 'claude-code/testing'
 
@@ -23,9 +25,12 @@ const MODE = {
 
 /** The telemetry as the mod last wrote it to the session's state. */
 function catchTelemetry(on) {
-  const kept = { value: undefined }
+  const kept = { value: undefined, lasts: undefined }
   on('state.set', (_, e, next) => {
-    if (e.key === 'telemetry') kept.value = e.value
+    if (e.key === 'telemetry') {
+      kept.value = e.value
+      kept.lasts = e.lasts
+    }
 
     return next(e)
   })
@@ -111,4 +116,41 @@ test('session.measure carries the figures in, and a compaction clears the old co
   // Compacted: the engine has no fill until the next response.
   await $.session.measure({ context: { window: 1_000_000 }, rateLimits: [five], changed: ['context'] })
   expect(kept.value.contextPercent).toBeNull()
+})
+
+test('the figures are kept with the conversation, so a resume brings them back', async ($, on) => {
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('clock.now', () => ({ value: 0 }))
+  const kept = catchTelemetry(on)
+
+  await $.turn.start({ text: 'hi', turnId: 't1' })
+  expect(kept.value.turns).toBe(1)
+  expect(kept.lasts).toBe('transcript')
+})
+
+test('a conversation opened again counts its turns and steps from its transcript', async ($, on) => {
+  on('clock.now', () => ({ value: 0 }))
+  on('store.get', () => ({ value: undefined }))
+  on('store.set', () => ({ value: undefined }))
+  on('theme.set', () => ({ value: { isDrawn: true } }))
+  on('command.register', () => ({ value: undefined }))
+  on('ui.log', () => ({ value: undefined }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('ui.open', () => ({ value: undefined }))
+  on('session.usage', () => ({ value: usageOf(10) }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.turns', () => ({ value: 12 }))
+  on('session.messages', () => ({
+    value: [
+      { role: 'user', text: 'a', toolUses: [] },
+      { role: 'assistant', text: '', toolUses: [{}, {}, {}] },
+      { role: 'assistant', text: 'done', toolUses: [{}] },
+    ],
+  }))
+  const kept = catchTelemetry(on)
+
+  await $.session.start({ cwd: 'C:/work', surface: 'desktop', isInteractive: true })
+  for (let i = 0; i < 100 && kept.value?.turns !== 12; i++) await new Promise(done => setTimeout(done, 5))
+  expect(kept.value).toMatchObject({ turns: 12, steps: 4, tokens: 0 })
+  expect(kept.lasts).toBe('transcript')
 })

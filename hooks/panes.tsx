@@ -26,6 +26,7 @@
 // link, preset cards, a segmented tab bar, each tab in titled groups, theme cards two a line.
 // Modified 2026-12-06: colour in the settings pane: each group, preset and tab in a hue of its
 // own (glyph, heading, a faint wash and edge), gradient gems by the title and the presets.
+// Modified 2026-12-06: shown as Facet crystal (the plugin id and /facet stay).
 
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderElement, RenderInput } from 'claude-code'
@@ -138,10 +139,10 @@ export const register: Register = on => {
       <Box flexDirection="column">
         {beneath}
         <Button key="facet-open-usage" onPress={async () => { await cueUsageGaze($); return $.ui.open({ id: USAGE_PANE, title: USAGE_TITLE }) }}>
-          打开 Facet 用量
+          打开 Facet crystal 用量
         </Button>
         <Button key="facet-open-settings" onPress={() => $.ui.open({ id: SETTINGS_PANE, title: SETTINGS_TITLE })}>
-          打开 Facet 设置
+          打开 Facet crystal 设置
         </Button>
       </Box>
     )
