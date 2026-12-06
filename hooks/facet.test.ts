@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Modified 2026-12-05: cover the startup theme order, cache reuse, and an unavailable cache.
+// Modified 2026-12-06: these tests read /facet's replies in English, whatever the machine's locale.
 // @ts-nocheck: the test stubs answer only the fields the mod reads.
 import type { ThemeSetArgs } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
@@ -8,6 +9,11 @@ import { sceneSvg } from './scene.js'
 import { EMPTY_TELEMETRY } from './hud.js'
 import { makeColors } from './make-colors.js'
 import { MODES } from './palettes.js'
+
+// /facet's replies in English here, whatever the machine's locale.
+globalThis.__FACET_LOCALE__ = 'en-US'
+// The mod itself runs apart from this file: its language comes from its settings page.
+const EN = { options: { lang: 'en' } } as const
 
 function catchSets(on: Parameters<Parameters<typeof test>[1]>[1]): ThemeSetArgs[] {
   const sets: ThemeSetArgs[] = []
@@ -28,7 +34,7 @@ function catchSets(on: Parameters<Parameters<typeof test>[1]>[1]): ThemeSetArgs[
   return sets
 }
 
-test('/facet warm-charcoal pins dark Warm Charcoal with the warm scene', async ($, on) => {
+test('/facet warm-charcoal pins dark Warm Charcoal with the warm scene', EN, async ($, on) => {
   const sets = catchSets(on)
   const result = await $.command.run({ command: 'facet', args: 'warm-charcoal' })
   const last = sets.at(-1)
@@ -40,7 +46,7 @@ test('/facet warm-charcoal pins dark Warm Charcoal with the warm scene', async (
   expect(last?.backdrop).toEqual({ scene: 'facet-warm-dark', glass: { blur: 28, opacity: 0.4, tint: '#181715' } })
 })
 
-test('/facet obsidian follows the mode and /facet motion off drops the backdrop', async ($, on) => {
+test('/facet obsidian follows the mode and /facet motion off drops the backdrop', EN, async ($, on) => {
   const sets = catchSets(on)
   await $.command.run({ command: 'facet', args: 'obsidian' })
   expect(sets.at(-1)?.overrideColorScheme).toBeUndefined()
@@ -50,7 +56,7 @@ test('/facet obsidian follows the mode and /facet motion off drops the backdrop'
   expect(sets.at(-1)?.backdrop).toBeUndefined()
 })
 
-test('/facet glass sets panel opacity and refuses out-of-range values', async ($, on) => {
+test('/facet glass sets panel opacity and refuses out-of-range values', EN, async ($, on) => {
   const sets = catchSets(on)
   const result = await $.command.run({ command: 'facet', args: 'glass 25' })
 
@@ -62,7 +68,7 @@ test('/facet glass sets panel opacity and refuses out-of-range values', async ($
   expect(sets.length).toBe(1)
 })
 
-test('an unknown look is refused and sets nothing', async ($, on) => {
+test('an unknown look is refused and sets nothing', EN, async ($, on) => {
   const sets = catchSets(on)
   const result = await $.command.run({ command: 'facet', args: 'neon' })
 
@@ -70,7 +76,7 @@ test('an unknown look is refused and sets nothing', async ($, on) => {
   expect(sets).toEqual([])
 })
 
-test('both scenes are pure vector and well under the size limit', () => {
+test('both scenes are pure vector and well under the size limit', EN, () => {
   for (const name of ['obsidian', 'warm']) {
     const svg = sceneSvg(name) ?? ''
 
@@ -81,7 +87,7 @@ test('both scenes are pure vector and well under the size limit', () => {
   expect(sceneSvg('neon')).toBeUndefined()
 })
 
-test('telemetry starts with no cache writes', () => {
+test('telemetry starts with no cache writes', EN, () => {
   expect(EMPTY_TELEMETRY.cacheWrite).toBe(0)
 })
 
@@ -95,7 +101,7 @@ function contrast(a: string, b: string): number {
   return (hi + 0.05) / (lo + 0.05)
 }
 
-test('surfaces step apart: four in dark, three in light (surface-2 and -3 are one gray there)', () => {
+test('surfaces step apart: four in dark, three in light (surface-2 and -3 are one gray there)', EN, () => {
   for (const [name, mode] of Object.entries(MODES)) {
     const a = mode.gray.anchors
     const isDark = a['surface-3'] !== undefined
@@ -112,7 +118,7 @@ test('surfaces step apart: four in dark, three in light (surface-2 and -3 are on
   }
 })
 
-test('/facet fold and /facet toolrows switch and store their parts; older stored parts default both on', async ($, on) => {
+test('/facet fold and /facet toolrows switch and store their parts; older stored parts default both on', EN, async ($, on) => {
   const store = new Map<string, unknown>([['parts', { hud: true, pets: false, spinner: true, pet: 'prism' }]])
   on('store.get', (_, e) => ({ value: store.get(e.key) }))
   on('store.set', (_, e) => (store.set(e.key, e.value), { value: undefined }))
@@ -133,7 +139,7 @@ test('/facet fold and /facet toolrows switch and store their parts; older stored
 })
 
 // Modified 2026-12-05: the cached look comes first at session.start, and is not set twice.
-test('session.start applies the theme before registering the command and reads its cache once', async ($, on) => {
+test('session.start applies the theme before registering the command and reads its cache once', EN, async ($, on) => {
   const calls: string[] = []
   const store = new Map<string, unknown>()
   let cacheReads = 0
@@ -172,7 +178,7 @@ test('session.start applies the theme before registering the command and reads i
   expect(cacheReads).toBe(3)
 })
 
-test('session.start builds the selected theme when reading the look cache fails', async ($, on) => {
+test('session.start builds the selected theme when reading the look cache fails', EN, async ($, on) => {
   const sets: ThemeSetArgs[] = []
   on('store.get', (_, e) => {
     if (e.key === 'lookCache') throw new Error('cache unavailable')
@@ -191,7 +197,7 @@ test('session.start builds the selected theme when reading the look cache fails'
 })
 
 // Modified 2026-12-05: every wait on the person, a permission prompt included, tilts Clawd once.
-test('a permission prompt tilts Clawd once; a question is left to its own hook', async ($, on) => {
+test('a permission prompt tilts Clawd once; a question is left to its own hook', EN, async ($, on) => {
   const tilts: number[] = []
   let n = 0
   on('clock.now', () => ({ value: 1_000 }))
@@ -215,7 +221,7 @@ test('a permission prompt tilts Clawd once; a question is left to its own hook',
 })
 
 // Modified 2026-12-05: round three's look commands.
-test('/facet accent, corner and sound tool reach the theme, and each look names its code themes', async ($, on) => {
+test('/facet accent, corner and sound tool reach the theme, and each look names its code themes', EN, async ($, on) => {
   const sets = catchSets(on)
 
   await $.command.run({ command: 'facet', args: 'daylight-crystal' })
@@ -255,7 +261,7 @@ test('/facet accent, corner and sound tool reach the theme, and each look names 
 // Modified 2026-12-05: round four's /facet ripple and /facet wallpaper.
 const WALL = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" data-grain="12"><g><path fill="#2a3140" d="M0 0L1600 0L1600 900L0 900Z"/><path fill="#c08050" d="M200 200L900 300L400 800Z"/></g></svg>'
 
-test('/facet ripple and /facet wallpaper reach the theme; a picture that is not SVG is turned away', async ($, on) => {
+test('/facet ripple and /facet wallpaper reach the theme; a picture that is not SVG is turned away', EN, async ($, on) => {
   const sets = catchSets(on)
   const files = new Map([['C:/pics/wall.svg', WALL], ['C:/pics/photo.png', 'PNG']])
   // The engine may hand the path on resolved: match it by its file name.

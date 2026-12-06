@@ -13,6 +13,7 @@
 // at the footer's left edge: padded with em spaces measured against the viewport's columns,
 // held at either end by a faint middle dot, as Desktop trims a status line's outer spaces.
 // Modified 2026-12-06: the wave and the token glyph ahead of the two groups become middle dots.
+// Modified 2026-12-06: text in the language chosen with /facet lang (hooks/i18n.js).
 
 import { atom, read } from 'claude-code'
 import type { Register } from 'claude-code'
@@ -20,6 +21,7 @@ import type { Register } from 'claude-code'
 import type { Parts, Telemetry } from '../types'
 import { EMPTY_TELEMETRY, formatTokens } from './hud.js'
 import { DEFAULT_PET_MODE } from './pet-mode.js'
+import { tr } from './i18n.js'
 
 const telemetry = atom({ plugin: 'facet', key: 'telemetry' } as const, EMPTY_TELEMETRY)
 const parts = atom({ plugin: 'facet', key: 'parts' } as const, {
@@ -36,11 +38,11 @@ export const GROUP_GAP = '  '
 
 /** Prism's speed and token figures as two groups, each led by a middle dot. */
 export function groups(t: Telemetry): { key: string; text: string }[] {
-  const speed = [`${t.turns}轮 ${t.steps}步`]
+  const speed = [tr('{turns}轮 {steps}步', { turns: t.turns, steps: t.steps })]
   if (t.tps !== null) speed.push(`${Math.round(t.tps)} tok/s`)
-  if (t.ttft !== undefined && t.ttft !== null) speed.push(`首字 ${(t.ttft / 1000).toFixed(1)}s`)
+  if (t.ttft !== undefined && t.ttft !== null) speed.push(tr('首字 {s}s', { s: (t.ttft / 1000).toFixed(1) }))
   const tokens = [formatTokens(t.tokens)]
-  if (t.inputTotal > 0) tokens.push(`命中 ${Math.round((t.cacheRead / t.inputTotal) * 100)}%`)
+  if (t.inputTotal > 0) tokens.push(tr('命中 {p}%', { p: Math.round((t.cacheRead / t.inputTotal) * 100) }))
 
   return [
     { key: 'speed', text: `· ${speed.join(' · ')}` },

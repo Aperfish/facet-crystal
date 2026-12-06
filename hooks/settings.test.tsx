@@ -2,6 +2,7 @@
 // Facet — a Claude Code desktop port of Obsidian Prism (https://github.com/RMvdesi/obsidian-prism)
 // Copyright (C) 2026 RMvdesi
 // Modified 2026-12-05: new file, tests for the settings schema and the settings pane rebuilt
+// Modified 2026-12-06: these tests read Facet's text in Simplified Chinese, whatever the machine's locale.
 // on Prism's control-center logic (presets, sub-tabs, batch apply, lenient import); the pane's
 // buttons checked end to end through Facet's own /facet handler.
 // @ts-nocheck: the test stubs answer only the fields the mod reads.
@@ -26,6 +27,11 @@ import {
   settingsFrom,
   tabOf,
 } from './settings-schema.js'
+
+// Facet's text in Simplified Chinese here, whatever the machine's locale.
+globalThis.__FACET_LOCALE__ = 'zh-CN'
+// The mod itself runs apart from this file: its language comes from its settings page.
+const ZH = { options: { lang: 'zh-cn' } } as const
 
 const PANE = {
   plugin: 'facet',
@@ -67,7 +73,7 @@ function engine(on, stored = {}, parts = PARTS) {
 
 // ── The table ──────────────────────────────────────────────────────────────
 
-test('every setting has a default that passes its own check, and every tab names real settings', () => {
+test('every setting has a default that passes its own check, and every tab names real settings', ZH, () => {
   const defaults = defaultSettings()
 
   for (const key of SETTINGS_KEYS) {
@@ -81,7 +87,7 @@ test('every setting has a default that passes its own check, and every tab names
   expect(tabOf(undefined)).toBe('appearance')
 })
 
-test('sanitize reads values the lenient way Prism does', () => {
+test('sanitize reads values the lenient way Prism does', ZH, () => {
   expect(sanitize('look', 'claude')).toEqual({ valid: true, value: 'warm' })
   expect(sanitize('look', ' Obsidian ')).toEqual({ valid: true, value: 'obsidian' })
   // The older motion switch reads as the levels at either end.
@@ -107,14 +113,14 @@ test('sanitize reads values the lenient way Prism does', () => {
   expect(sanitize('nope', 1)).toEqual({ valid: false, reason: '未知字段' })
 })
 
-test('stored junk falls back to the defaults; the switches come from the parts', () => {
+test('stored junk falls back to the defaults; the switches come from the parts', ZH, () => {
   const s = settingsFrom({ accent: 'neon', corner: 'round', glass: 35, aura: '50', sound: true }, { ...PARTS, pets: false, fold: 'x' })
 
   expect(s).toMatchObject({ accent: 'follow', corner: 'balanced', glass: 35, aura: 50, sound: true, pets: false, fold: true })
   expect(settingsFrom(undefined, undefined)).toEqual(defaultSettings())
 })
 
-test('a preset lights when its keys match; a batch runs only what changes, in table order', () => {
+test('a preset lights when its keys match; a batch runs only what changes, in table order', ZH, () => {
   const defaults = defaultSettings()
 
   expect(Object.keys(SCENE_PRESETS)).toEqual(['ultra', 'focus', 'eco'])
@@ -131,7 +137,7 @@ test('a preset lights when its keys match; a batch runs only what changes, in ta
 
 // ── Export and import ──────────────────────────────────────────────────────
 
-test('the export is Prism-shaped: schema, time and every setting, junk put back to the default', () => {
+test('the export is Prism-shaped: schema, time and every setting, junk put back to the default', ZH, () => {
   const data = JSON.parse(exportConfig({ ...defaultSettings(), look: 'warm', accent: 'neon', aura: 50 }, Date.UTC(2026, 11, 5)))
 
   expect(data.schema).toBe(CONFIG_SCHEMA)
@@ -140,7 +146,7 @@ test('the export is Prism-shaped: schema, time and every setting, junk put back 
   expect(data.settings).toMatchObject({ look: 'warm', accent: 'follow', aura: 50 })
 })
 
-test('an export imports back whole', () => {
+test('an export imports back whole', ZH, () => {
   const mine = { ...defaultSettings(), look: 'warm-charcoal', corner: 'soft', blur: 10, sound: true, soundTool: true, pets: false }
   const result = parseImport(exportConfig(mine, 0))
 
@@ -149,7 +155,7 @@ test('an export imports back whole', () => {
   expect(commandsFor(result.patch, defaultSettings())).toEqual(['warm-charcoal', 'corner soft', 'blur 10', 'pets off', 'sound on', 'sound tool on'])
 })
 
-test('the older Facet format still imports: the version is read past, the switches come out of parts', () => {
+test('the older Facet format still imports: the version is read past, the switches come out of parts', ZH, () => {
   const v1 = JSON.stringify({ version: 1, look: 'warm', parts: { hud: true, pets: false, spinner: true, fold: true, toolrows: false, pet: 'duo' }, motion: true, glass: 40, blur: 28, rim: 'cobalt', aura: 70, sound: false })
   const result = parseImport(v1)
 
@@ -157,7 +163,7 @@ test('the older Facet format still imports: the version is read past, the switch
   expect(result.patch).toMatchObject({ look: 'warm', pets: false, toolrows: false, rim: 'cobalt' })
 })
 
-test('a Prism export brings the settings both have and skips the rest', () => {
+test('a Prism export brings the settings both have and skips the rest', ZH, () => {
   const prism = JSON.stringify({
     schema: 'obsidian-prism-config-v1',
     version: '1.0.9-beta.4',
@@ -169,7 +175,7 @@ test('a Prism export brings the settings both have and skips the rest', () => {
   expect(result.skipped).toEqual([{ field: 'mascot', reason: '未知字段' }])
 })
 
-test('the import skips what it cannot use, silently for secrets, and refuses what it cannot read', () => {
+test('the import skips what it cannot use, silently for secrets, and refuses what it cannot read', ZH, () => {
   const result = parseImport('{"look":"neon","glass":99,"apiKey":"sk-123","__proto__":{"x":1},"extra":1,"aura":40}')
 
   expect(result.patch).toEqual({ aura: 40 })
@@ -183,14 +189,14 @@ test('the import skips what it cannot use, silently for secrets, and refuses wha
   expect(importSummary(parseImport('{"aura":70}'), 0)).toBe('已读入 1 项，和当前一样')
 })
 
-test('selects keep an off-grid value', () => {
+test('selects keep an off-grid value', ZH, () => {
   expect(withValue(['0', '4', '8', '12'], '10')).toEqual(['0', '4', '8', '10', '12'])
   expect(withValue(['10', '20'], '20')).toEqual(['10', '20'])
 })
 
 // ── The pane ───────────────────────────────────────────────────────────────
 
-test('the pane opens on Appearance with the presets and the sub-tabs on top', async ($, on) => {
+test('the pane opens on Appearance with the presets and the sub-tabs on top', ZH, async ($, on) => {
   engine(on, { aura: 100, fps: '60' })
   const ui = await $.ui.mount(PANE)
 
@@ -203,7 +209,7 @@ test('the pane opens on Appearance with the presets and the sub-tabs on top', as
   await ui.unmount()
 })
 
-test('a sub-tab is kept in the store and comes back the next time the pane opens', async ($, on) => {
+test('a sub-tab is kept in the store and comes back the next time the pane opens', ZH, async ($, on) => {
   const { box } = engine(on)
   const ui = await $.ui.mount(PANE)
 
@@ -219,7 +225,7 @@ test('a sub-tab is kept in the store and comes back the next time the pane opens
   await again.unmount()
 })
 
-test("pane buttons reach Facet's own /facet handler and store the change", async ($, on) => {
+test("pane buttons reach Facet's own /facet handler and store the change", ZH, async ($, on) => {
   const { box } = engine(on, { settingsTab: 'appearance' })
   const ui = await $.ui.mount(PANE)
 
@@ -240,7 +246,7 @@ test("pane buttons reach Facet's own /facet handler and store the change", async
   await ui.unmount()
 })
 
-test('a part switch stores the parts and the session value', async ($, on) => {
+test('a part switch stores the parts and the session value', ZH, async ($, on) => {
   const { box, states } = engine(on, { settingsTab: 'interaction' })
   const ui = await $.ui.mount(PANE)
 
@@ -251,7 +257,7 @@ test('a part switch stores the parts and the session value', async ($, on) => {
   await ui.unmount()
 })
 
-test('pressing the value already set writes nothing', async ($, on) => {
+test('pressing the value already set writes nothing', ZH, async ($, on) => {
   const { writes } = engine(on, { accent: 'amber' })
   const ui = await $.ui.mount(PANE)
 
@@ -260,7 +266,7 @@ test('pressing the value already set writes nothing', async ($, on) => {
   await ui.unmount()
 })
 
-test('off-grid values keep a lit segment and a select option of their own', async ($, on) => {
+test('off-grid values keep a lit segment and a select option of their own', ZH, async ($, on) => {
   engine(on, { aura: 50, glass: 35, blur: 10 })
   const ui = await $.ui.mount(PANE)
 
@@ -270,7 +276,7 @@ test('off-grid values keep a lit segment and a select option of their own', asyn
   await ui.unmount()
 })
 
-test('a preset applies its changed keys as one batch and then lights', async ($, on) => {
+test('a preset applies its changed keys as one batch and then lights', ZH, async ($, on) => {
   const { box, writes } = engine(on)
   const ui = await $.ui.mount(PANE)
 
@@ -283,7 +289,7 @@ test('a preset applies its changed keys as one batch and then lights', async ($,
   await ui.unmount()
 })
 
-test('the tool cue says when the chimes are off', async ($, on) => {
+test('the tool cue says when the chimes are off', ZH, async ($, on) => {
   engine(on, { settingsTab: 'modules', sound: false, soundTool: true })
   const ui = await $.ui.mount(PANE)
 
@@ -292,7 +298,7 @@ test('the tool cue says when the chimes are off', async ($, on) => {
   await ui.unmount()
 })
 
-test('the About tab carries the attribution', async ($, on) => {
+test('the About tab carries the attribution', ZH, async ($, on) => {
   engine(on, { settingsTab: 'about' })
   const ui = await $.ui.mount(PANE)
 
@@ -302,7 +308,7 @@ test('the About tab carries the attribution', async ($, on) => {
   await ui.unmount()
 })
 
-test('copy puts the Prism-shaped JSON on the clipboard', async ($, on) => {
+test('copy puts the Prism-shaped JSON on the clipboard', ZH, async ($, on) => {
   const copied = []
   engine(on, { accent: 'neon', soundTool: true })
   on('clock.now', () => ({ value: 0 }))
@@ -320,7 +326,7 @@ test('copy puts the Prism-shaped JSON on the clipboard', async ($, on) => {
   await ui.unmount()
 })
 
-test('pasting a config stores only the changed fields and says what went in and what was skipped', async ($, on) => {
+test('pasting a config stores only the changed fields and says what went in and what was skipped', ZH, async ($, on) => {
   const { box, writes, toasts } = engine(on)
   const ui = await $.ui.mount(PANE)
 

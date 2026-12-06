@@ -1,10 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Facet — a Claude Code desktop port of Obsidian Prism (https://github.com/RMvdesi/obsidian-prism)
 // Modified 2026-12-05: new file, tests for Facet beside a backdrop mod (theme-examples).
+// Modified 2026-12-06: these tests read /facet's replies in English, whatever the machine's locale.
 // @ts-nocheck: the test stubs answer only the fields the mod reads.
 import { expect, test } from 'claude-code/testing'
 
 import { BACKDROP_PLUGINS, dressBackdrop, replayArgs, sceneOf } from './coexist.js'
+
+// /facet's replies in English here, whatever the machine's locale.
+globalThis.__FACET_LOCALE__ = 'en-US'
+// The mod itself runs apart from this file: its language comes from its settings page.
+const EN = { options: { lang: 'en' } } as const
 
 const OURS = {
   colors: { v: 1, inputs: { dark: { 'surface-0': '#141413' } } },
@@ -14,7 +20,7 @@ const OURS = {
   backdrop: { scene: 'facet-warm-dark', glass: { blur: 28, opacity: 0.4 } },
 }
 
-test('their backdrop, glass and mode stand; Facet adds colors, style and its sound', () => {
+test('their backdrop, glass and mode stand; Facet adds colors, style and its sound', EN, () => {
   const theirs = { backdrop: { scene: 'koi-pond', id: 'koi-pond', glass: { blur: 12, opacity: 0.5 } }, overrideColorScheme: 'light' }
   const dressed = dressBackdrop(theirs, OURS)
 
@@ -25,7 +31,7 @@ test('their backdrop, glass and mode stand; Facet adds colors, style and its sou
   expect(dressed.sound).toEqual(OURS.sound)
 })
 
-test('a scene with its own sound keeps it, and a set naming no mode takes Facet’s pinned one', () => {
+test('a scene with its own sound keeps it, and a set naming no mode takes Facet’s pinned one', EN, () => {
   const own = { ambience: { layers: [] } }
   const dressed = dressBackdrop({ backdrop: { scene: 'falling-sand' }, sound: own }, OURS)
 
@@ -33,7 +39,7 @@ test('a scene with its own sound keeps it, and a set naming no mode takes Facet�
   expect(dressed.overrideColorScheme).toBe('dark')
 })
 
-test('only real choices are shown again, for this session alone', () => {
+test('only real choices are shown again, for this session alone', EN, () => {
   expect(replayArgs('koi-pond-night')).toBe('koi-pond-night session')
   expect(replayArgs('fireworks-night')).toBeUndefined()
   expect(replayArgs('koi-pond--fireworks-a')).toBeUndefined()
@@ -62,7 +68,7 @@ function world(on, external) {
 
     return { value: { isSet: true, version } }
   })
-  on('store.get', () => ({ value: undefined }))
+  on('store.get', (_, e) => ({ value: undefined }))
   on('store.set', () => ({ value: undefined }))
   on('theme.set', (_, e) => (sets.push(e), { value: { isDrawn: true } }))
   // Beneath the plugins: a /custom-theme that sets nothing, as when theme-examples is gone.
@@ -74,14 +80,14 @@ function world(on, external) {
   return { sets, runs, state }
 }
 
-test('at a start beside a backdrop mod, Facet sets no theme over it', async ($, on) => {
+test('at a start beside a backdrop mod, Facet sets no theme over it', EN, async ($, on) => {
   const { sets } = world(on, { plugin: 'theme-examples', scene: 'night-reef' })
 
   await $.session.start({ cwd: 'C:/work', surface: 'desktop', isInteractive: true })
   expect(sets.length).toBe(0)
 })
 
-test('a Facet change asks the backdrop mod to show its scene again; a refused run brings Facet’s own back', async ($, on) => {
+test('a Facet change asks the backdrop mod to show its scene again; a refused run brings Facet’s own back', EN, async ($, on) => {
   const { sets, state } = world(on, { plugin: 'theme-examples', scene: 'night-reef' })
   on('command.list', () => ({ value: [{ name: 'custom-theme', description: 'Pick a theme.' }] }))
 
@@ -95,7 +101,7 @@ test('a Facet change asks the backdrop mod to show its scene again; a refused ru
   if (sets.length > 0) expect(state.get('externalBackdrop')).toBeNull()
 })
 
-test('with the backdrop mod gone, a Facet change brings Facet’s own backdrop back', async ($, on) => {
+test('with the backdrop mod gone, a Facet change brings Facet’s own backdrop back', EN, async ($, on) => {
   const { sets, runs, state } = world(on, { plugin: 'theme-examples', scene: 'night-reef' })
   on('command.list', () => ({ value: [] }))
 

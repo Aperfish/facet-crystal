@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Modified 2026-12-05: spend limit, quota colours, session and recent speeds, cache-miss text, off-grid select values.
+// Modified 2026-12-06: clockText and cacheLeftShort; the text in the chosen language.
 export const WINDOW_MS: Record<'five_hour' | 'seven_day', number>
 export function spanText(ms: number): string
 export function limitEstimate(percentUsed: number, resetsAt: number | undefined, now: number, windowMs: number): string
@@ -9,6 +10,8 @@ export function sumUsage(
 ): UsageSum
 export function hitRate(cacheRead: number, inputTotal: number): number | null
 export function cacheLeft(expiresAt: number | undefined, now: number): string
+export function clockText(left: number): string
+export function cacheLeftShort(expiresAt: number | undefined, now: number): string
 export type StepCounts = { input: number; cacheWrite: number; cacheRead: number; output: number }
 /** `streamOut` / `streamMs`: the main conversation's timed output and streamed time; absent in older stored books. */
 export type Split = { main: StepCounts; sub: StepCounts; tps: number[]; streamOut?: number; streamMs?: number }

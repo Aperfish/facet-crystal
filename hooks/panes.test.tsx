@@ -10,6 +10,7 @@
 // Modified 2026-12-05: the settings pane's tests moved to settings.test.tsx with its rebuild.
 // Modified 2026-12-06: a theme card names the look without "(auto)".
 // Modified 2026-12-06: the usage pane's header gem is one more chart.
+// Modified 2026-12-06: these tests read Facet's text in Simplified Chinese, whatever the machine's locale.
 // @ts-nocheck: the test stubs answer only the fields the mod reads.
 import { expect, test } from 'claude-code/testing'
 
@@ -31,6 +32,11 @@ import {
 import { ACCENT_TONES, CODE_THEMES, CORNER_PRESETS, LOOKS as ALL_LOOKS } from './palettes.js'
 import { CHIMES, CHIMES_WITH_TOOL, TOOL_CUE } from './sound.js'
 
+// Facet's text in Simplified Chinese here, whatever the machine's locale.
+globalThis.__FACET_LOCALE__ = 'zh-CN'
+// The mod itself runs apart from this file: its language comes from its settings page.
+const ZH = { options: { lang: 'zh-cn' } } as const
+
 const HOUR = 3_600_000
 const FIGURES = {
   turns: 4, steps: 33, tokens: 2_000_000, cacheRead: 1_000_000, inputTotal: 1_500_000,
@@ -51,7 +57,7 @@ const PANE = {
 } as const
 
 function seed(on, values) {
-  on('store.get', () => ({ value: undefined }))
+  on('store.get', (_, e) => ({ value: undefined }))
   on('state.get', (_, e, next) => (e.key in values ? { value: { value: values[e.key], version: 1 } } : next(e)))
 }
 
@@ -66,7 +72,7 @@ const USAGE = {
   rateLimits: [{ kind: 'five_hour', percentUsed: 50, resetsAt: new Date(2.5 * HOUR).toISOString() }],
 }
 
-test('the usage pane shows context, tokens, cache hit, quota and a time-to-limit', async ($, on) => {
+test('the usage pane shows context, tokens, cache hit, quota and a time-to-limit', ZH, async ($, on) => {
   seed(on, { telemetry: FIGURES, usage: BOOKS })
   on('clock.now', () => ({ value: 0 }))
   engine(on, USAGE)
@@ -81,7 +87,7 @@ test('the usage pane shows context, tokens, cache hit, quota and a time-to-limit
   await ui.unmount()
 })
 
-test('the usage pane splits subagents from the main conversation', async ($, on) => {
+test('the usage pane splits subagents from the main conversation', ZH, async ($, on) => {
   seed(on, { telemetry: FIGURES })
   on('clock.now', () => ({ value: 0 }))
   engine(on, USAGE, [
@@ -96,7 +102,7 @@ test('the usage pane splits subagents from the main conversation', async ($, on)
   await ui.unmount()
 })
 
-test('the time-to-limit guess is a straight line', () => {
+test('the time-to-limit guess is a straight line', ZH, () => {
   // Half used with half the window gone: it fills exactly at the reset, so never before.
   expect(limitEstimate(50, 2.5 * HOUR, 0, 5 * HOUR)).toContain('不会触顶')
   // 60% used with 4 of 5 hours left: 0.6 per hour, full in ~40 min? no: 1 h used, 0.4 left at 0.6/h.
@@ -107,7 +113,7 @@ test('the time-to-limit guess is a straight line', () => {
   expect(spanText(50 * HOUR)).toBe('2 天 2 小时')
 })
 
-test('token sums and the hit rate', () => {
+test('token sums and the hit rate', ZH, () => {
   expect(sumUsage([{ input_tokens: 1, cache_read_input_tokens: 2, cache_creation_input_tokens: 3, output_tokens: 4 }, {}])).toEqual({
     input: 1, cacheRead: 2, cacheWrite: 3, output: 4,
   })
@@ -116,7 +122,7 @@ test('token sums and the hit rate', () => {
 })
 
 
-test('the usage pane counts the prompt cache down, and says when it ran out', async ($, on) => {
+test('the usage pane counts the prompt cache down, and says when it ran out', ZH, async ($, on) => {
   seed(on, { telemetry: FIGURES })
   on('clock.now', () => ({ value: 1_000_000 }))
   engine(on, { ...USAGE, promptCache: { isWarm: true, ttl: '5m', expiresAt: 1_000_000 + 125_000 } })
@@ -129,7 +135,7 @@ test('the usage pane counts the prompt cache down, and says when it ran out', as
   expect(cacheLeft(undefined, 1)).toBe('缓存：暂无')
 })
 
-test('the right-click menu gains two Facet rows and keeps the rows beneath', async ($, on) => {
+test('the right-click menu gains two Facet rows and keeps the rows beneath', ZH, async ($, on) => {
   const opened = []
   on('ui.render', ($, e) => {
     const { Button } = $.ui.resolve(e)
@@ -155,7 +161,7 @@ import { MODES } from './palettes.js'
 
 const INK = lookInk('obsidian')
 
-test('main and subagent steps are booked apart, and the tok/s history keeps the latest', () => {
+test('main and subagent steps are booked apart, and the tok/s history keeps the latest', ZH, () => {
   const usage = { input_tokens: 10, cache_creation_input_tokens: 20, cache_read_input_tokens: 30, output_tokens: 40 }
   let books = addStep(EMPTY_SPLIT, true, usage, 123.4)
   books = addStep(books, false, usage, null)
@@ -169,7 +175,7 @@ test('main and subagent steps are booked apart, and the tok/s history keeps the 
   expect(books.tps.at(-1)).toBe(39)
 })
 
-test('the chart art is pure vector', () => {
+test('the chart art is pure vector', ZH, () => {
   const { rows, colors } = breakdownRows([{ id: 'messages', name: 'Messages', tokens: 10, kind: 'used' }], INK)
   const art = [
     segmentSvg([1, 2, 3, 4], INK),
@@ -190,7 +196,7 @@ test('the chart art is pure vector', () => {
   }
 })
 
-test('the settings pane shows a swatch for each look and the usage pane its charts', async ($, on) => {
+test('the settings pane shows a swatch for each look and the usage pane its charts', ZH, async ($, on) => {
   seed(on, { telemetry: FIGURES, usage: BOOKS, parts: { hud: true, pets: true, spinner: true, fold: true, toolrows: true, pet: 'prism' } })
   on('clock.now', () => ({ value: 0 }))
   engine(on, { ...USAGE, cost: { usd: 1.234 } })
@@ -208,7 +214,7 @@ test('the settings pane shows a swatch for each look and the usage pane its char
   await usage.unmount()
 })
 
-test('the minimized widget is a ring with context, quota, cache and speed', async ($, on) => {
+test('the minimized widget is a ring with context, quota, cache and speed', ZH, async ($, on) => {
   seed(on, { telemetry: FIGURES })
   on('clock.now', () => ({ value: 0 }))
   engine(on, { ...USAGE, promptCache: { isWarm: true, ttl: '5m', expiresAt: 125_000 } })
@@ -221,7 +227,7 @@ test('the minimized widget is a ring with context, quota, cache and speed', asyn
   await ui.unmount()
 })
 
-test('two bars on one page never share a clipPath id', () => {
+test('two bars on one page never share a clipPath id', ZH, () => {
   const a = segmentSvg([1, 2, 3, 4], INK)
   const b = segmentSvg([1, 2, 3, 4], INK)
   const clip = (svg: string) => /<clipPath id="([^"]+)"/.exec(svg)?.[1]
@@ -231,7 +237,7 @@ test('two bars on one page never share a clipPath id', () => {
   expect(segmentSvg([1], INK, 'facet-seg-main')).toContain('id="facet-seg-main-clip"')
 })
 
-test('chart colours follow the look: a pair overrides for the light scheme, a pinned look does not', () => {
+test('chart colours follow the look: a pair overrides for the light scheme, a pinned look does not', ZH, () => {
   const auto = segmentSvg([1, 1, 1, 1], lookInk('obsidian'))
   expect(auto).toContain(MODES.obsidianDark.roles.accent)
   expect(auto).toContain('@media (prefers-color-scheme: light)')
@@ -258,7 +264,7 @@ const BREAKDOWN = {
   percentage: 70,
 }
 
-test('the context card breaks the window down and offers to compact from 70%', async ($, on) => {
+test('the context card breaks the window down and offers to compact from 70%', ZH, async ($, on) => {
   const asked = []
   const toasts = []
   let compacted = 0
@@ -296,7 +302,7 @@ test('the context card breaks the window down and offers to compact from 70%', a
   expect(rows.map(r => r.kind)).toEqual(['used', 'used', 'buffer', 'free'])
 })
 
-test('no compact button under 70%', async ($, on) => {
+test('no compact button under 70%', ZH, async ($, on) => {
   seed(on, { telemetry: FIGURES, usage: BOOKS })
   on('clock.now', () => ({ value: 0 }))
   engine(on, USAGE)
@@ -306,7 +312,7 @@ test('no compact button under 70%', async ($, on) => {
   await ui.unmount()
 })
 
-test('the cache card names the last miss and the recache size', async ($, on) => {
+test('the cache card names the last miss and the recache size', ZH, async ($, on) => {
   seed(on, { telemetry: FIGURES, usage: BOOKS })
   on('clock.now', () => ({ value: 0 }))
   engine(on, { ...USAGE, promptCache: { isWarm: false, ttl: '5m', lastMissCauses: ['tools_changed', 'ttl_expired_5m'], recacheTokens: 84_000 } })
@@ -319,7 +325,7 @@ test('the cache card names the last miss and the recache size', async ($, on) =>
   expect(missText(['something_new'])).toBe('something_new')
 })
 
-test('four speeds: time to first token, latest, 5-step and session averages', async ($, on) => {
+test('four speeds: time to first token, latest, 5-step and session averages', ZH, async ($, on) => {
   const usage = { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 100 }
   let books = addStep(EMPTY_SPLIT, true, usage, 100, 1000)
   books = addStep(books, true, { ...usage, output_tokens: 300 }, 100, 3000)
@@ -341,7 +347,7 @@ test('four speeds: time to first token, latest, 5-step and session averages', as
   await ui.unmount()
 })
 
-test('quota bars: semantic colours past 80/92%, and the gateway spend limit', async ($, on) => {
+test('quota bars: semantic colours past 80/92%, and the gateway spend limit', ZH, async ($, on) => {
   expect(quotaColor(79)).toBeUndefined()
   expect(quotaColor(80)).toBe('warning')
   expect(quotaColor(92)).toBe('error')
@@ -380,7 +386,7 @@ test('quota bars: semantic colours past 80/92%, and the gateway spend limit', as
   await ui.unmount()
 })
 
-test('accent tones, corner presets, code themes and the soft tool cue', () => {
+test('accent tones, corner presets, code themes and the soft tool cue', ZH, () => {
   expect(Object.keys(ACCENT_TONES)).toEqual(['follow', 'cobalt', 'iris', 'amber', 'mono'])
   expect(ACCENT_TONES.follow.dark).toBeNull()
   for (const key of ['cobalt', 'iris', 'amber', 'mono']) {

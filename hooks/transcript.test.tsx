@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Modified 2026-12-05: Glob/WebFetch folds, the breathing dot, fold-bar hover, command output on the fold switch.
+// Modified 2026-12-06: these tests read Facet's text in Simplified Chinese, whatever the machine's locale.
 // @ts-nocheck: the test stubs answer only the fields the mod reads.
 import { expect, test } from 'claude-code/testing'
 
 import { dotSvg, elapsed, fenceText, foldOutput, foldPlan, hoverScope, outputText, remember } from './transcript-fold.js'
+
+// Facet's text in Simplified Chinese here, whatever the machine's locale.
+globalThis.__FACET_LOCALE__ = 'zh-CN'
+// The mod itself runs apart from this file: its language comes from its settings page.
+const ZH = { options: { lang: 'zh-cn' } } as const
 
 const lines = (n: number) => Array.from({ length: n }, (_, i) => `line ${i + 1}`).join('\n')
 const LONG = `Here is the file:\n\n\`\`\`ts\n${lines(60)}\n\`\`\`\n\nThat is all.`
@@ -32,7 +38,7 @@ function engineReply(on, seen: Array<{ text: string; isFirstOfReply: boolean }> 
   return seen
 }
 
-test('a long block gets the fold pill; the engine still draws the reply', async ($, on) => {
+test('a long block gets the fold pill; the engine still draws the reply', ZH, async ($, on) => {
   const seen = engineReply(on)
   const ui = await $.ui.mount(reply(LONG))
 
@@ -46,7 +52,7 @@ test('a long block gets the fold pill; the engine still draws the reply', async 
   await ui.unmount()
 })
 
-test('the pill folds the block to its first lines and opens it again', async ($, on) => {
+test('the pill folds the block to its first lines and opens it again', ZH, async ($, on) => {
   engineReply(on)
   const ui = await $.ui.mount(reply(LONG))
 
@@ -64,7 +70,7 @@ test('the pill folds the block to its first lines and opens it again', async ($,
   await ui.unmount()
 })
 
-test('a reply without a long block is the engine\'s alone', async ($, on) => {
+test('a reply without a long block is the engine\'s alone', ZH, async ($, on) => {
   const seen = engineReply(on)
   const ui = await $.ui.mount(reply(SHORT))
 
@@ -74,14 +80,14 @@ test('a reply without a long block is the engine\'s alone', async ($, on) => {
   await ui.unmount()
 })
 
-test('the terminal is left alone', async $ => {
+test('the terminal is left alone', ZH, async $ => {
   const ui = await $.ui.mount({ ...reply(LONG), surface: 'terminal' })
 
   expect(await ui.find({ type: 'Button' })).toBeUndefined()
   await ui.unmount()
 })
 
-test('only closed top-level fences of 48 lines or more fold', () => {
+test('only closed top-level fences of 48 lines or more fold', ZH, () => {
   expect(foldPlan(LONG).map(p => p.kind)).toEqual(['text', 'code', 'text'])
   expect(foldPlan(SHORT).map(p => p.kind)).toEqual(['text'])
   expect(foldPlan(`\`\`\`\n${lines(60)}`).map(p => p.kind)).toEqual(['text'])
@@ -91,7 +97,7 @@ test('only closed top-level fences of 48 lines or more fold', () => {
   expect(fenceText(code, false)).toBe(`\`\`\`ts\n${lines(60)}\n\`\`\``)
 })
 
-test('a 4-backtick fence holds a nested 3-backtick one; an open fence stays whole', () => {
+test('a 4-backtick fence holds a nested 3-backtick one; an open fence stays whole', ZH, () => {
   const nested = `\`\`\`\`md
 \`\`\`js
 ${lines(60)}
@@ -107,14 +113,14 @@ ${lines(60)}
 ${lines(70)}`).map(p => p.kind)).toEqual(['text'])
 })
 
-test('the pill carries the language badge', async ($, on) => {
+test('the pill carries the language badge', ZH, async ($, on) => {
   engineReply(on)
   const ui = await $.ui.mount(reply(LONG))
   expect(await ui.find({ type: 'Text', text: 'ts' })).toBeDefined()
   await ui.unmount()
 })
 
-test('the folded set stays capped and keeps the newest', () => {
+test('the folded set stays capped and keeps the newest', ZH, () => {
   const set = new Set<string>()
   for (let i = 0; i < 500; i++) remember(set, `m${i}`, 200)
   expect(set.size).toBe(200)
@@ -122,7 +128,7 @@ test('the folded set stays capped and keeps the newest', () => {
   expect(set.has('m0')).toBe(false)
 })
 
-test('elapsed time and long output helpers', () => {
+test('elapsed time and long output helpers', ZH, () => {
   expect(elapsed(850)).toBe('850ms')
   expect(elapsed(2400)).toBe('2.4s')
   expect(elapsed(65000)).toBe('1m 5s')
@@ -143,7 +149,7 @@ function engineAny(on) {
   })
 }
 
-test('a tool row gets the crystal dot and keeps the engine row', async ($, on) => {
+test('a tool row gets the crystal dot and keeps the engine row', ZH, async ($, on) => {
   engineAny(on)
   const ui = await $.ui.mount({
     ...ROW,
@@ -162,7 +168,7 @@ test('a tool row gets the crystal dot and keeps the engine row', async ($, on) =
   await bad.unmount()
 })
 
-test('a tool group shows the dot', async ($, on) => {
+test('a tool group shows the dot', ZH, async ($, on) => {
   engineAny(on)
   const ui = await $.ui.mount({
     ...ROW,
@@ -173,7 +179,7 @@ test('a tool group shows the dot', async ($, on) => {
   await ui.unmount()
 })
 
-test('long Bash output folds until opened', async ($, on) => {
+test('long Bash output folds until opened', ZH, async ($, on) => {
   engineAny(on)
   const mount = () =>
     $.ui.mount({
@@ -189,7 +195,7 @@ test('long Bash output folds until opened', async ($, on) => {
   await ui.unmount()
 })
 
-test('long command output and pasted prompts fold', async ($, on) => {
+test('long command output and pasted prompts fold', ZH, async ($, on) => {
   engineAny(on)
   const cmd = await $.ui.mount({
     ...ROW,
@@ -209,7 +215,7 @@ test('long command output and pasted prompts fold', async ($, on) => {
   await user.unmount()
 })
 
-test('right-click rows: quote the selection and ask /btw about a code block, beside the existing row', async ($, on) => {
+test('right-click rows: quote the selection and ask /btw about a code block, beside the existing row', ZH, async ($, on) => {
   const filled: Array<{ text: string; mode: string }> = []
   on('prompt.fill', (_, e) => {
     filled.push({ text: e.text, mode: e.mode })
@@ -236,7 +242,7 @@ test('right-click rows: quote the selection and ask /btw about a code block, bes
   await inline.unmount()
 })
 
-test('Read, Grep and MCP text results fold too; other shapes are left alone', () => {
+test('Read, Grep and MCP text results fold too; other shapes are left alone', ZH, () => {
   const big = lines(100)
   expect(outputText('Read', { type: 'text', file: { filePath: 'a', content: big } })?.text).toBe(big)
   expect(outputText('Grep', { content: big, filenames: [] })?.withText('x')).toEqual({ content: 'x', filenames: [] })
@@ -246,7 +252,7 @@ test('Read, Grep and MCP text results fold too; other shapes are left alone', ()
   expect(outputText('Edit', big)).toBeNull()
 })
 
-test('long Glob and WebFetch results fold too', async ($, on) => {
+test('long Glob and WebFetch results fold too', ZH, async ($, on) => {
   const names = Array.from({ length: 100 }, (_, i) => `src/f${i + 1}.ts`)
   const glob = outputText('Glob', { filenames: names, numFiles: 100, truncated: false })
   expect(glob?.text.split('\n').length).toBe(100)
@@ -272,7 +278,7 @@ test('long Glob and WebFetch results fold too', async ($, on) => {
   await web.unmount()
 })
 
-test('the running dot breathes in its own frame; a finished one is a still image', async ($, on) => {
+test('the running dot breathes in its own frame; a finished one is a still image', ZH, async ($, on) => {
   const still = dotSvg('#fff')
   const breathing = dotSvg('#fff', true)
   expect(still).not.toContain('@keyframes')
@@ -315,7 +321,7 @@ function drawnByKey(node, key) {
   return undefined
 }
 
-test('fold bar buttons light in the accent on hover, each bar its own group; code boxes are keyed', async ($, on) => {
+test('fold bar buttons light in the accent on hover, each bar its own group; code boxes are keyed', ZH, async ($, on) => {
   engineAny(on)
   const ui = await $.ui.mount(reply(LONG))
   // A hover is drawn beside the props, so it is read off the drawn tree.
@@ -330,7 +336,7 @@ test('fold bar buttons light in the accent on hover, each bar its own group; cod
   expect(hoverScope('x'.repeat(500)).length).toBeLessThanOrEqual(64)
 })
 
-test('a long Read result folds on the desktop', async ($, on) => {
+test('a long Read result folds on the desktop', ZH, async ($, on) => {
   engineAny(on)
   const ui = await $.ui.mount({
     ...ROW,
@@ -341,7 +347,7 @@ test('a long Read result folds on the desktop', async ($, on) => {
   await ui.unmount()
 })
 
-test('the code pill has a copy button; a long prompt says what opens', async ($, on) => {
+test('the code pill has a copy button; a long prompt says what opens', ZH, async ($, on) => {
   engineAny(on)
   const ui = await $.ui.mount(reply(LONG))
   expect((await ui.find({ type: 'Button', key: 'facet-copy-0' }))?.text).toContain('复制代码')
@@ -361,7 +367,7 @@ function seedParts(on, parts: object) {
   on('state.get', (_, e, next) => (e.key === 'parts' ? { value: { value: parts, version: 1 } } : next(e)))
 }
 
-test('fold off: replies, results and prompts are the engine\'s untouched', async ($, on) => {
+test('fold off: replies, results and prompts are the engine\'s untouched', ZH, async ($, on) => {
   seedParts(on, OFF({ fold: false }))
   engineAny(on)
   const msg = await $.ui.mount(reply(LONG))
@@ -392,7 +398,7 @@ test('fold off: replies, results and prompts are the engine\'s untouched', async
   await cmd.unmount()
 })
 
-test('toolrows off: no dot or badge, but command output still folds (that is the fold switch)', async ($, on) => {
+test('toolrows off: no dot or badge, but command output still folds (that is the fold switch)', ZH, async ($, on) => {
   seedParts(on, OFF({ toolrows: false }))
   engineAny(on)
   const use = await $.ui.mount({

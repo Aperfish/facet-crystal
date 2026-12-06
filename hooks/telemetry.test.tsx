@@ -6,12 +6,18 @@
 // Modified 2026-12-05: the footer keeps speed and tokens only; context and quota are checked
 // where they are kept, for the usage pane.
 // Modified 2026-12-06: the figures are kept with the conversation, and an opened conversation
+// Modified 2026-12-06: these tests read Facet's text in Simplified Chinese, whatever the machine's locale.
 // counts its turns and steps from its transcript.
 // @ts-nocheck: the test stubs answer only the fields the mod reads.
 import { expect, test } from 'claude-code/testing'
 
 import { formatLeft, paceDelta, streamSpeed, WINDOW_LENGTH_MS } from './hud.js'
 import { GROUP_GAP, statusLine } from './hud-row'
+
+// Facet's text in Simplified Chinese here, whatever the machine's locale.
+globalThis.__FACET_LOCALE__ = 'zh-CN'
+// The mod itself runs apart from this file: its language comes from its settings page.
+const ZH = { options: { lang: 'zh-cn' } } as const
 
 const HOUR = 3_600_000
 const MINUTE = 60_000
@@ -56,14 +62,14 @@ function usageOf(percent, rateLimits = []) {
   return { context: { percent, tokens: 1000, window: 1_000_000 }, rateLimits }
 }
 
-test('speed counts only the streamed time; under 100 ms there is no reading', () => {
+test('speed counts only the streamed time; under 100 ms there is no reading', ZH, () => {
   expect(streamSpeed(400, 1_500, 3_500)).toBe(200)
   expect(streamSpeed(400, 1_500, 1_550)).toBeNull()
   expect(streamSpeed(0, 1_500, 3_500)).toBeNull()
   expect(streamSpeed(400, undefined, 3_500)).toBeNull()
 })
 
-test('pace is used percent minus the share of the window gone by', () => {
+test('pace is used percent minus the share of the window gone by', ZH, () => {
   const now = 1_000 * HOUR
   // 2h10m left of 5h: 2h50m gone, 56.7% of the window.
   expect(Math.round(paceDelta(70, now + 130 * MINUTE, now, WINDOW_LENGTH_MS.five_hour) * 100)).toBe(1333)
@@ -72,11 +78,11 @@ test('pace is used percent minus the share of the window gone by', () => {
   expect([formatLeft(45 * MINUTE), formatLeft(130 * MINUTE), formatLeft(76 * HOUR)]).toEqual(['45m', '2h10m', '3d4h'])
 })
 
-test('the footer shows the first-token time after tok/s', () => {
+test('the footer shows the first-token time after tok/s', ZH, () => {
   expect(statusLine({ ...FIGURES, ttft: 1_240 })).toBe(`· 26轮 986步 · 186 tok/s · 首字 1.2s${GROUP_GAP}· 87.8M · 命中 91%`)
 })
 
-test('a model step times tok/s from its first chunk and keeps the wait before it apart', async ($, on) => {
+test('a model step times tok/s from its first chunk and keeps the wait before it apart', ZH, async ($, on) => {
   let now = 10_000
   on('clock.now', () => ({ value: now }))
   on('session.usage', () => ({ value: usageOf(30) }))
@@ -101,7 +107,7 @@ test('a model step times tok/s from its first chunk and keeps the wait before it
   await ui.unmount()
 })
 
-test('session.measure carries the figures in, and a compaction clears the old context fill', async ($, on) => {
+test('session.measure carries the figures in, and a compaction clears the old context fill', ZH, async ($, on) => {
   const now = 1_000 * HOUR
   on('clock.now', () => ({ value: now }))
   on('session.measure', (_, e) => ({ changed: e.changed }))
@@ -118,7 +124,7 @@ test('session.measure carries the figures in, and a compaction clears the old co
   expect(kept.value.contextPercent).toBeNull()
 })
 
-test('the figures are kept with the conversation, so a resume brings them back', async ($, on) => {
+test('the figures are kept with the conversation, so a resume brings them back', ZH, async ($, on) => {
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('clock.now', () => ({ value: 0 }))
   const kept = catchTelemetry(on)
@@ -128,9 +134,9 @@ test('the figures are kept with the conversation, so a resume brings them back',
   expect(kept.lasts).toBe('transcript')
 })
 
-test('a conversation opened again counts its turns and steps from its transcript', async ($, on) => {
+test('a conversation opened again counts its turns and steps from its transcript', ZH, async ($, on) => {
   on('clock.now', () => ({ value: 0 }))
-  on('store.get', () => ({ value: undefined }))
+  on('store.get', (_, e) => ({ value: undefined }))
   on('store.set', () => ({ value: undefined }))
   on('theme.set', () => ({ value: { isDrawn: true } }))
   on('command.register', () => ({ value: undefined }))

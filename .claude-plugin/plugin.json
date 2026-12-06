@@ -1,7 +1,7 @@
 {
   "name": "facet",
   "displayName": "Facet crystal",
-  "version": "0.3.1",
+  "version": "1.0.0",
   "description": "Facet crystal: Obsidian Prism's four themes (Obsidian Dark, Daylight Crystal, Warm Charcoal, Warm Alabaster) and horizon glow, ported to the Claude Code desktop app. GPL-3.0-only.",
   "license": "GPL-3.0-only",
   "author": {
@@ -100,6 +100,19 @@
         "iris",
         "amber",
         "mono"
+      ]
+    },
+    "lang": {
+      "type": "string",
+      "title": "外观 · 语言",
+      "description": "Facet 界面文字的语言；自动跟随系统。 auto 自动 · zh-cn 简体中文 · zh-tw 繁體中文 · ja 日本語",
+      "default": "auto",
+      "options": [
+        "auto",
+        "zh-cn",
+        "zh-tw",
+        "ja",
+        "en"
       ]
     },
     "pets": {

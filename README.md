@@ -6,14 +6,14 @@
 
 **A crystal theme, a GPU horizon glow and two hand-drawn pixel companions for the Code tab of the Claude desktop app.**
 
-English
+English · [简体中文](./README.zh-CN.md)
 
-Four crystal looks · GPU glow and water ripples · Faceted glass bubbles · Crystal status rings · Live footer stats · Usage and settings panes · Claude蟹 & Gemini猫 companions · Crystal chimes
+Four crystal looks · GPU glow and water ripples · Faceted glass bubbles · Crystal status rings · Live footer stats · Usage and settings panes · Claude蟹 & Gemini猫 companions · Crystal chimes · Four UI languages
 
 [Releases](https://github.com/Aperfish/facet-crystal/releases) · [Issues](https://github.com/Aperfish/facet-crystal/issues) · [NOTICE](./NOTICE) · [License](./LICENSE)
 
 [![Release](https://img.shields.io/github/v/release/Aperfish/facet-crystal?label=Release)](https://github.com/Aperfish/facet-crystal/releases)
-![Version](https://img.shields.io/badge/version-0.3.1-d97757)
+![Version](https://img.shields.io/badge/version-1.0.0-d97757)
 ![Platform](https://img.shields.io/badge/platform-Claude%20Desktop%20%C2%B7%20Code%20tab-8c3f27)
 [![License](https://img.shields.io/badge/license-GPL--3.0--only-blue)](./LICENSE)
 [![Attribution](https://img.shields.io/badge/attribution-required%20(NOTICE)-f6bd60)](./NOTICE)
@@ -40,6 +40,7 @@ Four crystal looks · GPU glow and water ripples · Faceted glass bubbles · Cry
 - **Companions redrawn from scratch.** Claude蟹 (a tall terracotta pixel crab) and Gemini猫 (a purple pixel cat) are original pixel art drawn for Facet, frame by frame. No Prism or Clawd pixels are used. They react to every part of a turn, can be petted, fed, thrown and stacked, and keep a day and night routine of their own.
 - **Only two things carried over as-is.** Prism's four color palettes and its crystal status rings are the only parts reused directly. Everything else is new code written for Claude Code's mod API: the backdrop shader, glass surfaces, footer, panes, transcript styling, sounds, the companion stage and the art itself.
 - **Made for the Code tab.** Facet plugs into the desktop app's own theme, backdrop, footer, pane, context-menu and transcript slots, so it stays out of the way of the app's controls.
+- **In your language.** Everything Facet writes, from the footer and panes to the menus and `/facet` replies, comes in 简体中文, 繁體中文, 日本語 or English. By default it follows the system language.
 - **Fast to switch, easy to turn down.** Every part has its own switch, three one-click presets trade glow for battery, and animation stops when the system's reduced-motion setting is on.
 
 ## Why Facet crystal
@@ -137,13 +138,13 @@ Two pixel companions live on the band above the message box. Both were drawn fro
 
 A compact row sits on the footer, beside the model and effort, centered under the message box on a wide window:
 
-`· 3轮 12步 · 48 tok/s · 首字 1.2s   · 86.4K · 命中 91%`
+`· 3 turns 12 steps · 48 tok/s · TTFT 1.2s   · 86.4K · hit 91%`
 
 It shows turns and steps, output speed over streamed time, time to first token, tokens and the prompt-cache hit rate. The figures are saved with the conversation, so they come back when you reopen it. `/facet hud on|off` hides the row and the rim.
 
 ### 6. Usage pane and settings pane
 
-**Usage pane:** `/facet usage`, or right-click → 打开 Facet crystal 用量.
+**Usage pane:** `/facet usage`, or right-click → Open Facet crystal usage.
 
 - **Overview tiles:** context fill (amber from 80%, rose from 92%), cache hit rate, speed and quota.
 - **Context:** a breakdown, and a compact button once the context is 70% full.
@@ -154,13 +155,22 @@ It shows turns and steps, output speed over streamed time, time to first token, 
 
 **Settings pane:** `/facet settings`, or the ⚙ button in the usage pane.
 
-- **Tabs:** 外观 (appearance), 工作区 (workspace), 模块 (modules) and 关于 (about), with a control for every switch.
-- **Presets:** 全光学 (full optics), 深度专注 (deep focus) and 静默节能 (quiet power saver).
+- **Tabs:** Appearance, Workspace, Modules and About, with a control for every switch.
+- **Presets:** Full optics, Deep focus and Quiet saver.
 - **Copy and import:** copy all settings as JSON, or import them.
 
-### 7. More
+### 7. Language
 
-- **Right-click "/btw".** Select text, right-click and choose "/btw 追问选中内容" to ask a side question about it without stopping the current task. `/facet menu on|off`.
+Facet's own text is available in four languages: Simplified Chinese, Traditional Chinese, Japanese and English. That covers the footer, both panes, the right-click entries, fold pills and every `/facet` reply. Out of the box it follows the system language: Chinese locales pick Simplified or Traditional by script and region, Japanese picks Japanese, and anything else gets English.
+
+- **Pick one:** `/facet lang zh-cn|zh-tw|ja|en`, or `/facet lang auto` to follow the system again.
+- **Or in the pane:** the Language control on the settings pane's Appearance tab lists each language by its own name.
+
+The change takes effect at once and is kept across sessions. It affects only Facet's text; the app's own interface stays in the language the app uses.
+
+### 8. More
+
+- **Right-click "/btw".** Select text, right-click and choose "/btw Ask about the selection" to ask a side question about it without stopping the current task. `/facet menu on|off`.
 - **Crystal chimes.** Soft chimes play when a turn ends, when something fails and when Claude waits on you. `/facet sound on|off`. `/facet sound tool on|off` adds a soft tick as each tool starts.
 - **Works with theme-examples.** Beside Anthropic's official `theme-examples` plugin, pick a backdrop with `/custom-theme <name>` and Facet keeps its colors, bubbles, tool rows, footer and companions on top of it. `/custom-theme off` brings Facet's own glow back.
 - **Opens in the right look.** Facet remembers the last look and sets it first when a session starts, so a restarted conversation doesn't flash the default theme.
@@ -172,8 +182,9 @@ It shows turns and steps, output speed over streamed time, time to first token, 
 - **Theme.** `$.theme.set` receives colors generated from the palettes (`hooks/palettes.js`), along with the backdrop, the style and the sound assets.
 - **Backdrop.** `hooks/backdrop-shader.ts` is a WebGL2 fragment shader with ping-pong ripple buffers, kept in 30 and 60 fps builds by `tools/sync-shader-fps.mjs`. `hooks/scene.js` is the SVG fallback.
 - **Companions.** `hooks/pets-stage.ts` holds the stage physics: drag, throw, bounce, stack, duets and daily theater. `hooks/pet-touch.tsx` is the desktop client, which follows the pointer every frame. `hooks/clean-pixels.js` holds the art, generated by `tools/build_facet_pets.py`.
+- **Languages.** `hooks/i18n.js` holds every line of Facet's text in all four languages, keyed by its source text. A line without a translation shows as written, and a test checks that every line has all four and keeps its placeholders.
 - **Saved state.** The footer figures live in `$.state` with `lasts: 'transcript'`, so they stay with the conversation. Settings live in the mod's store and are kept across sessions.
-- **Tests.** 15 test files run on `claude plugin test`.
+- **Tests.** 16 test files run on `claude plugin test`.
 
 </details>
 
@@ -193,6 +204,7 @@ It shows turns and steps, output speed over streamed time, time to first token, 
    /facet warm
    /facet settings
    /facet usage
+   /facet lang en
    ```
 
 ### Option B: from source
@@ -226,7 +238,13 @@ Check that the system's reduced-motion setting is off and that motion is not `of
 <details>
 <summary><b>How do I make it lighter on the battery?</b></summary>
 
-Pick the 静默节能 preset in the settings pane, or run `/facet motion subtle` and `/facet fps 30`.
+Pick the Quiet saver preset in the settings pane, or run `/facet motion subtle` and `/facet fps 30`.
+</details>
+
+<details>
+<summary><b>Facet's text is in the wrong language.</b></summary>
+
+Run `/facet lang en` (or `zh-cn`, `zh-tw`, `ja`), or pick one under Language on the settings pane's Appearance tab. `/facet lang auto` follows the system again.
 </details>
 
 <details>
@@ -258,6 +276,7 @@ Delete the `~/.claude/skills/facet` folder and start a new session. Facet's save
 | `/facet pets on\|off`, `/facet pets duo\|shard` | Companions, both or Claude蟹 alone |
 | `/facet hud\|spinner\|fold\|toolrows\|menu on\|off` | Footer and rim, spinner, folding, tool rows, right-click entries |
 | `/facet sound on\|off`, `/facet sound tool on\|off` | Crystal chimes and the tool tick |
+| `/facet lang auto\|zh-cn\|zh-tw\|ja\|en` | Facet's language; `auto` follows the system |
 
 </details>
 
@@ -286,6 +305,7 @@ hooks/              the mod: register.tsx and its parts, with *.test.ts(x) besid
   hud-row.tsx         footer stats
   panes.tsx           usage and settings panes
   transcript.tsx      tool rows and folding
+  i18n.js             the four languages
 tools/              art builder, sprite preview, wallpaper vectorizer, sync scripts
 types/              the mod's state contract
 ```

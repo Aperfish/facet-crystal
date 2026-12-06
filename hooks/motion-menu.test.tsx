@@ -2,11 +2,17 @@
 // Facet — a Claude Code desktop port of Obsidian Prism (https://github.com/RMvdesi/obsidian-prism)
 // Copyright (C) 2026 RMvdesi
 // Modified 2026-12-06: new file, tests for Prism's motion levels, the frame-rate cap and the
+// Modified 2026-12-06: these tests read /facet's replies in English, whatever the machine's locale.
 // right-click menu switch.
 // @ts-nocheck: the test stubs answer only the fields the mod reads.
 
 import { expect, test } from 'claude-code/testing'
 import { PULSE_KINDS, unpackKind } from './backdrop.js'
+
+// /facet's replies in English here, whatever the machine's locale.
+globalThis.__FACET_LOCALE__ = 'en-US'
+// The mod itself runs apart from this file: its language comes from its settings page.
+const EN = { options: { lang: 'en' } } as const
 
 const START = { cwd: 'C:/work', surface: 'desktop', isInteractive: true }
 const BACKDROP = {
@@ -53,7 +59,7 @@ async function staticRims($) {
 
 // ── Motion levels ──────────────────────────────────────────────────────────
 
-test('each motion level: off drops the backdrop, subtle keeps it still, standard and ultra play the shader', async ($, on) => {
+test('each motion level: off drops the backdrop, subtle keeps it still, standard and ultra play the shader', EN, async ($, on) => {
   const { box, sets } = engine(on)
 
   await $.command.run({ command: 'facet', args: 'motion off' })
@@ -77,7 +83,7 @@ test('each motion level: off drops the backdrop, subtle keeps it still, standard
   expect(box.get('motion')).toBe('ultra')
 })
 
-test('a motion level that does not exist is refused and changes nothing', async ($, on) => {
+test('a motion level that does not exist is refused and changes nothing', EN, async ($, on) => {
   const { box } = engine(on, { motion: 'subtle' })
 
   expect((await $.command.run({ command: 'facet', args: 'motion wild' })).text).toContain('off|subtle|standard|ultra')
@@ -85,7 +91,7 @@ test('a motion level that does not exist is refused and changes nothing', async 
   expect(box.get('motion')).toBe('subtle')
 })
 
-test('at standard a reply starts without the surge, and a long task ends with a plain done', async ($, on) => {
+test('at standard a reply starts without the surge, and a long task ends with a plain done', EN, async ($, on) => {
   engine(on, { motion: 'standard' })
   on('command.register', () => ({ value: undefined }))
   on('config.list', () => ({ value: [] }))
@@ -107,7 +113,7 @@ test('at standard a reply starts without the surge, and a long task ends with a 
   expect(unpackKind((await backdrop($)).values.kind).kind).toBe(PULSE_KINDS.error)
 })
 
-test('a motion switch stored by an older Facet reads as off or ultra', async ($, on) => {
+test('a motion switch stored by an older Facet reads as off or ultra', EN, async ($, on) => {
   on('command.register', () => ({ value: undefined }))
   on('session.usage', () => ({ value: { context: { window: 1_000_000 }, rateLimits: [] } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -119,7 +125,7 @@ test('a motion switch stored by an older Facet reads as off or ultra', async ($,
 
 // ── Frame rate ─────────────────────────────────────────────────────────────
 
-test('/facet fps 60 plays the 60 fps shader file, 30 the usual one; other rates are refused', async ($, on) => {
+test('/facet fps 60 plays the 60 fps shader file, 30 the usual one; other rates are refused', EN, async ($, on) => {
   const { box } = engine(on)
 
   expect((await backdrop($)).module).toMatch(/backdrop-shader\.ts$/)
@@ -134,7 +140,7 @@ test('/facet fps 60 plays the 60 fps shader file, 30 the usual one; other rates 
 
 // ── The right-click menu ───────────────────────────────────────────────────
 
-test("/facet menu off takes every Facet row out of the right-click menu and keeps the others'", async ($, on) => {
+test("/facet menu off takes every Facet row out of the right-click menu and keeps the others'", EN, async ($, on) => {
   const { box } = engine(on)
   on('ui.render', ($, e) => {
     const { Button } = $.ui.resolve(e)

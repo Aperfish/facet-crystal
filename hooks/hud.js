@@ -5,8 +5,11 @@
 // composer prism rim (prism-rim-canvas.js) and crystal run indicator redrawn as
 // small pure-vector SVGs and text helpers for the Claude Code mod API.
 // Modified 2026-12-05: speed over streamed time, window pace and reset countdowns, after
+// Modified 2026-12-06: text in the language chosen with /facet lang (hooks/i18n.js).
 // the MIT-licensed CCometixLine (Haleclipse), claude-pace (Astro-Han) and claude-hud
 // (Jarrod Watts) status lines; written anew, no code copied.
+
+import { tr } from './i18n.js'
 
 /** Prism's spectrum per palette: --ag-prism-* (obsidian) and the warm --_rr ramp. */
 export const SPECTRUM = {
@@ -86,12 +89,12 @@ function trim(x) {
 
 /** The pill's text segments, in Prism's order and words. */
 export function pillSegments(t) {
-  const parts = [`${t.turns} 轮 ${t.steps} 步`]
+  const parts = [tr('{turns} 轮 {steps} 步', { turns: t.turns, steps: t.steps })]
   if (t.tps !== null) parts.push(`${Math.round(t.tps)} tok/s`)
   parts.push(`${formatTokens(t.tokens)} tok`)
-  if (t.inputTotal > 0) parts.push(`缓存命中 ${Math.round((t.cacheRead / t.inputTotal) * 100)}%`)
+  if (t.inputTotal > 0) parts.push(tr('缓存命中 {p}%', { p: Math.round((t.cacheRead / t.inputTotal) * 100) }))
   if (t.fiveHour !== null) parts.push(`5h ${Math.round(t.fiveHour)}%`)
-  if (t.weekly !== null) parts.push(`周 ${Math.round(t.weekly)}%`)
+  if (t.weekly !== null) parts.push(tr('周 {p}%', { p: Math.round(t.weekly) }))
   return parts
 }
 

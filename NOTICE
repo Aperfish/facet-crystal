@@ -145,8 +145,16 @@ Modifications (2026-12-04):
     3 minutes by day and 2 at night (hooks/pets.js, register.tsx); the usage pane
     laid out again with overview tiles and titled groups (hooks/panes.tsx); the
     README rewritten for release; the repository renamed facet-crystal.
+  - 2026-12-06, version 1.0.0: Facet's text in Simplified Chinese, Traditional
+    Chinese, Japanese and English, chosen with /facet lang or the settings
+    pane and following the system by default (new hooks/i18n.js; strings in
+    register.tsx, panes.tsx, panes-math.js, panes-ttl.tsx, hud.js,
+    hud-row.tsx, transcript.tsx, transcript-fold.js and settings-schema.js
+    drawn through it); a Simplified Chinese README (README.zh-CN.md).
+    Facet's language support is its own code and wording, not Prism's i18n
+    module.
   - No Antigravity-specific modules (CDP injection, model picker, effort
-    slider, Swarm, i18n, wallpaper) are included.
+    slider, Swarm, Prism's i18n module, wallpaper) are included.
 
 Files not under Facet's GPL-3.0 license
 ----------------------------------------

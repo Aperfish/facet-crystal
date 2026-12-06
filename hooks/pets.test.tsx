@@ -5,12 +5,18 @@
 // cleanup, scheme-aware bubble ink), Facet's own Shard and Mochi clips and the extra bubbles.
 // Modified 2026-12-06: verify the original sprites, full theater and legacy mode migration.
 // Modified 2026-12-06: Prism's daily theater between duets, on a solo stage too.
+// Modified 2026-12-06: these tests read Facet's text in Simplified Chinese, whatever the machine's locale.
 // @ts-nocheck: the test stubs answer only the fields the mod reads.
 import { expect, test } from 'claude-code/testing'
 
 import { CLEAN_NAMES, PIXEL_CLIPS as CLEAN, PIXEL_PALETTE as CLEAN_DARK, PIXEL_PALETTE_LIGHT as CLEAN_LIGHT } from './clean-pixels.js'
 import { DAILY_POOL, FRAME_MS, homeStage, isStageDuet, isStageTheater, PetStage, pickDaily, stageSize } from './pets-stage'
 import { leadSymbol, libraryFor, MAX_PET_RUNTIMES, petRuntimeCount, stagePropsOf, CURIOSITY_TILT_DEG, CURIOSITY_TURN_MS, CURIOSITY_UPRIGHT_MS, curiosityTiltDeg, tiltRects, tonesFor, underRider, wakeClip } from './pet-touch'
+
+// Facet's text in Simplified Chinese here, whatever the machine's locale.
+globalThis.__FACET_LOCALE__ = 'zh-CN'
+// The mod itself runs apart from this file: its language comes from its settings page.
+const ZH = { options: { lang: 'zh-cn' } } as const
 
 const BESIDE = {
   plugin: 'facet',
@@ -62,19 +68,19 @@ function duetCues(stage: PetStage, ms: number) {
   return kinds
 }
 
-test('a waking cat plays a clip it has; Clawd still stretches', () => {
+test('a waking cat plays a clip it has; Clawd still stretches', ZH, () => {
   expect(wakeClip('cat')).toBe('wake')
   expect(wakeClip('clawd')).toBe('stretch')
   expect(CLEAN.cat.wake.frames.length).toBeGreaterThan(0)
   expect(CLEAN.clawd.stretch.frames.length).toBeGreaterThan(0)
 })
 
-test('a duo stage runs idle duets; a solo stage never does', () => {
+test('a duo stage runs idle duets; a solo stage never does', ZH, () => {
   expect(duetCues(stageFor(), 300_000).some(isStageDuet)).toBe(true)
   expect(duetCues(stageFor({ solo: true }), 300_000).some(isStageDuet)).toBe(false)
 })
 
-test("between duets each companion in turn plays Prism's daily clips, a solo Shard as well", () => {
+test("between duets each companion in turn plays Prism's daily clips, a solo Shard as well", ZH, () => {
   const duo = duetCues(stageFor(), 300_000).filter(k => k.startsWith('daily') || k.startsWith('egg'))
   expect(duo.length).toBeGreaterThan(10)
   const solo = duetCues(stageFor({ solo: true }), 300_000)
@@ -85,7 +91,7 @@ test("between duets each companion in turn plays Prism's daily clips, a solo Sha
   expect(isStageTheater('poke')).toBe(false)
 })
 
-test('the daily pick follows the weights, and late at night yawns and stretches come thrice as often', () => {
+test('the daily pick follows the weights, and late at night yawns and stretches come thrice as often', ZH, () => {
   const tally = (hour: number) => {
     const counts: Record<string, number> = {}
     for (let i = 0; i < 1000; i++) {
@@ -102,7 +108,7 @@ test('the daily pick follows the weights, and late at night yawns and stretches 
   expect(night.dailyStretch / day.dailyStretch).toBeGreaterThan(2)
 })
 
-test('a solo stage never hits, stacks on or bumps into the hidden cat', () => {
+test('a solo stage never hits, stacks on or bumps into the hidden cat', ZH, () => {
   const home = homeStage(SIZE)
   const onCat = { x: home.cat.x, y: SIZE.rows - 1 }
   expect(stageFor().hit(onCat)).toBe('cat')
@@ -120,14 +126,14 @@ test('a solo stage never hits, stacks on or bumps into the hidden cat', () => {
   expect(Math.abs(solo.frame.clawd.x - home.cat.x)).toBeLessThan(1.001)
 })
 
-test('petMode derives solo unless the lead passes it', () => {
+test('petMode derives solo unless the lead passes it', ZH, () => {
   const base = { ...SIZE, busy: false, dozeMs: 1, initial: null, clawdBase: 'rest', catBase: 'rest', clawdLead: null, catLead: null, clawdNonce: 0, catNonce: 0 }
   expect(stagePropsOf({ ...base, petMode: 'shard' }).solo).toBe(true)
   expect(stagePropsOf({ ...base, petMode: 'duo' }).solo).toBe(false)
   expect(stagePropsOf({ ...base, petMode: 'shard', solo: false }).solo).toBe(false)
 })
 
-test('bubble ink keeps Prism\'s colors on dark and reads on light glass', () => {
+test('bubble ink keeps Prism\'s colors on dark and reads on light glass', ZH, () => {
   expect(tonesFor('clawd')).toEqual({ k: '#8fb4e8', r: '#cc4f45', y: '#e8b64a', B: '#5b8fb9', b: '#cfe3ee' })
   expect(tonesFor('cat').k).toBe('#a89fc4')
   const glass = ['#f7f5f0', '#faf6ee']
@@ -146,7 +152,7 @@ test('bubble ink keeps Prism\'s colors on dark and reads on light glass', () => 
   expect(contrast(tonesFor('clawd', 'light', 'obsidian').k, glass[0])).toBeGreaterThan(4.5)
 })
 
-test('Shard and Mochi cover every clip the stage plays, in bounds and in their own colors', () => {
+test('Shard and Mochi cover every clip the stage plays, in bounds and in their own colors', ZH, () => {
   expect(CLEAN_NAMES).toEqual({ clawd: 'Claude蟹', cat: 'Gemini猫' })
   expect(CLEAN_DARK.length).toBe(CLEAN_LIGHT.length)
   // The bundled Mochi art uses Facet's own fur palette.
@@ -218,13 +224,13 @@ test('Shard and Mochi cover every clip the stage plays, in bounds and in their o
   }
 })
 
-test('the shared sprite library selects the palette for each scheme', () => {
+test('the shared sprite library selects the palette for each scheme', ZH, () => {
   expect(libraryFor().clips).toBe(CLEAN)
   expect(libraryFor().palette).toBe(CLEAN_DARK)
   expect(libraryFor('light').palette).toBe(CLEAN_LIGHT)
 })
 
-test('Prism\'s spark, note, vein and sweat ride the leads they belong to', () => {
+test('Prism\'s spark, note, vein and sweat ride the leads they belong to', ZH, () => {
   expect(leadSymbol('clawd', 'happy')).toBe('spark')
   expect(leadSymbol('cat', 'hop')).toBe('spark')
   expect(leadSymbol('clawd', 'salute')).toBe('spark')
@@ -238,7 +244,7 @@ test('Prism\'s spark, note, vein and sweat ride the leads they belong to', () =>
   expect(leadSymbol('cat', 'poke')).toBe(null)
 })
 
-test('/facet pets duo draws Mochi and Shard frames from clean-pixels', async ($, on) => {
+test('/facet pets duo draws Mochi and Shard frames from clean-pixels', ZH, async ($, on) => {
   on('store.set', () => ({ value: undefined }))
   await $.command.run({ command: 'facet', args: 'pets duo' })
   const ui = await $.ui.mount(BESIDE)
@@ -251,7 +257,7 @@ test('/facet pets duo draws Mochi and Shard frames from clean-pixels', async ($,
   await ui.unmount()
 })
 
-test('remounting never piles up pet runtimes', async $ => {
+test('remounting never piles up pet runtimes', ZH, async $ => {
   for (let i = 0; i < MAX_PET_RUNTIMES + 3; i++) {
     const ui = await $.ui.mount(BESIDE)
     await ui.advance(FRAME_MS)
@@ -261,7 +267,7 @@ test('remounting never piles up pet runtimes', async $ => {
 })
 
 // Modified 2026-12-05: Prism's thinking tilt, turned pixel by pixel about its pivot.
-test('the thinking tilt turns each pixel about Prism’s pivot, 8 degrees to the left', () => {
+test('the thinking tilt turns each pixel about Prism’s pivot, 8 degrees to the left', ZH, () => {
   expect(CURIOSITY_TILT_DEG).toBe(-8)
   // The pivot pixel stays put; a pixel high above it swings left, as Prism's head does.
   const [[px, py]] = tiltRects([[7.5, 9.5, 1, 1, 0]], -9).map(r => r)
@@ -275,7 +281,7 @@ test('the thinking tilt turns each pixel about Prism’s pivot, 8 degrees to the
 })
 
 // Modified 2026-12-06: upright first, then the tilt.
-test('the separate curiosity reaction eases into the tilt and holds it', () => {
+test('the separate curiosity reaction eases into the tilt and holds it', ZH, () => {
   expect(curiosityTiltDeg(0)).toBe(0)
   expect(curiosityTiltDeg(CURIOSITY_UPRIGHT_MS)).toBe(0)
   const mid = curiosityTiltDeg(CURIOSITY_UPRIGHT_MS + CURIOSITY_TURN_MS / 2)
@@ -287,7 +293,7 @@ test('the separate curiosity reaction eases into the tilt and holds it', () => {
   expect(curiosityTiltDeg(0, true)).toBe(CURIOSITY_TILT_DEG)
 })
 
-test('as in Prism, the companion carrying the other idles pressed, its top where the rider stands', () => {
+test('as in Prism, the companion carrying the other idles pressed, its top where the rider stands', ZH, () => {
   for (const id of ['clawd', 'cat'] as const) {
     const clips = CLEAN[id]
     expect(underRider({ clipName: 'idle' }, true, clips).clipName).toBe('pressed')
@@ -304,6 +310,6 @@ test('as in Prism, the companion carrying the other idles pressed, its top where
   expect(underRider({ clipName: 'idle' }, true, {}).clipName).toBe('idle')
 })
 
-test('Claude蟹 thinks holding still', () => {
+test('Claude蟹 thinks holding still', ZH, () => {
   expect(CLEAN.clawd.thinking.frames).toEqual([{ ms: 1200, rects: CLEAN.clawd.idle.frames[0].rects }])
 })

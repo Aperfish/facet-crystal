@@ -7,11 +7,13 @@
 // drawn from the same table, and the page's values read back through it.
 // Modified 2026-12-06: shown as Facet crystal (the plugin id and /facet stay).
 // Modified 2026-12-06: Prism's four motion levels, a frame-rate cap (the shader's 30 or 60) and
+// Modified 2026-12-06: text in the language chosen with /facet lang (hooks/i18n.js).
 // the right-click menu switch; Prism's motionLevel, targetFps and contextMenu read on import.
 
 import { RIM_TONES } from './backdrop.js'
 import { ACCENT_TONES, CORNER_PRESETS, DEFAULT_ACCENT, DEFAULT_CORNER, DEFAULT_LOOK, LOOKS } from './palettes.js'
 import { DEFAULT_PET_MODE, PET_MODE_ALIASES, PET_MODES, resolvePetMode } from './pet-mode.js'
+import { DEFAULT_LANG, LANG_ALIASES, LANG_NAMES, LANGS, tr, trList } from './i18n.js'
 
 const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k)
 const isObj = v => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -144,6 +146,12 @@ export const SETTINGS_SCHEMA = Object.freeze({
     control: 'switch', title: '工具调用轻响', desc: '每次开始调用工具时轻轻一响，要先开提示音。',
     command: v => `sound tool ${onOff(v)}`,
   },
+  lang: {
+    kind: 'enum', allowed: LANGS, default: DEFAULT_LANG, aliases: LANG_ALIASES,
+    control: 'segment', title: '语言', desc: 'Facet 界面文字的语言；自动跟随系统。',
+    options: LANGS.map(value => [value, LANG_NAMES[value]]),
+    command: v => `lang ${v}`,
+  },
 })
 
 export const SETTINGS_KEYS = Object.keys(SETTINGS_SCHEMA)
@@ -158,7 +166,7 @@ export const PRESET_LABELS = Object.freeze({ ultra: '全光学', focus: '深度�
 
 /** The pane's sub-tabs, as Prism's; `about` holds no settings. */
 export const SETTINGS_TABS = Object.freeze([
-  { id: 'appearance', title: '外观', keys: ['look', 'accent', 'corner', 'aura', 'motion', 'fps', 'glass', 'blur', 'rim'] },
+  { id: 'appearance', title: '外观', keys: ['look', 'accent', 'corner', 'aura', 'motion', 'fps', 'glass', 'blur', 'rim', 'lang'] },
   { id: 'interaction', title: '工作区', keys: ['pets', 'pet', 'spinner', 'fold', 'toolrows', 'menu'] },
   { id: 'modules', title: '模块', keys: ['hud', 'sound', 'soundTool'] },
   { id: 'about', title: '关于', keys: [] },
@@ -187,7 +195,7 @@ export function defaultSettings() {
  * Returns `{ valid: true, value }` or `{ valid: false, reason }`.
  */
 export function sanitize(key, raw) {
-  if (!hasOwn(SETTINGS_SCHEMA, key)) return { valid: false, reason: '未知字段' }
+  if (!hasOwn(SETTINGS_SCHEMA, key)) return { valid: false, reason: tr('未知字段') }
   const spec = SETTINGS_SCHEMA[key]
 
   if (spec.kind === 'bool') {
@@ -196,20 +204,20 @@ export function sanitize(key, raw) {
 
     if (low === 'on' || low === 'true') return { valid: true, value: true }
     if (low === 'off' || low === 'false') return { valid: true, value: false }
-    return { valid: false, reason: '须是 true 或 false' }
+    return { valid: false, reason: tr('须是 true 或 false') }
   }
   if (spec.kind === 'int') {
     const n = typeof raw === 'string' && /^\s*\d+\s*%?\s*$/.test(raw) ? Number(raw.replace('%', '')) : raw
 
     if (Number.isInteger(n) && n >= spec.min && n <= spec.max) return { valid: true, value: n }
-    return { valid: false, reason: `须是 ${spec.min} 到 ${spec.max} 的整数` }
+    return { valid: false, reason: tr('须是 {min} 到 {max} 的整数', { min: spec.min, max: spec.max }) }
   }
   // A number or a boolean is read as its text, so `60` and an older `true` meet their names.
   let value = typeof raw === 'string' ? raw.trim().toLowerCase() : typeof raw === 'number' || typeof raw === 'boolean' ? String(raw) : raw
 
   if (typeof value === 'string' && spec.aliases && hasOwn(spec.aliases, value)) value = spec.aliases[value]
   if (spec.allowed.includes(value)) return { valid: true, value }
-  return { valid: false, reason: `须是 ${spec.allowed.join(' | ')} 之一` }
+  return { valid: false, reason: tr('须是 {list} 之一', { list: spec.allowed.join(' | ') }) }
 }
 
 /**
@@ -282,15 +290,15 @@ const SKIP_KEY = /^(__proto__|constructor|prototype)$|apikey|secret|token|passwo
 export function parseImport(text) {
   const skipped = []
 
-  if (typeof text !== 'string' || text.length > IMPORT_MAX) return { patch: {}, skipped, error: '内容太大（上限 128 KB）' }
+  if (typeof text !== 'string' || text.length > IMPORT_MAX) return { patch: {}, skipped, error: tr('内容太大（上限 128 KB）') }
   let data
 
   try {
     data = JSON.parse(text)
   } catch {
-    return { patch: {}, skipped, error: '不是有效的 JSON' }
+    return { patch: {}, skipped, error: tr('不是有效的 JSON') }
   }
-  if (!isObj(data)) return { patch: {}, skipped, error: '需要一个 JSON 对象' }
+  if (!isObj(data)) return { patch: {}, skipped, error: tr('需要一个 JSON 对象') }
   const src = isObj(data.settings) ? data.settings : data
   const fields = {}
 
@@ -318,10 +326,10 @@ export function parseImport(text) {
 
 /** One line for the toast after an import. */
 export function importSummary(result, changed) {
-  if (result.error !== undefined) return `导入失败：${result.error}`
+  if (result.error !== undefined) return tr('导入失败：{error}', { error: result.error })
   const keys = Object.keys(result.patch)
-  const done = keys.length === 0 ? '没有可用的设置' : `已读入 ${keys.length} 项，${changed === 0 ? '和当前一样' : `改了 ${changed} 项`}`
-  const no = result.skipped.length > 0 ? `；已跳过：${result.skipped.map(s => `${s.field}（${s.reason}）`).join('、')}` : ''
+  const done = keys.length === 0 ? tr('没有可用的设置') : tr('已读入 {n} 项，{what}', { n: keys.length, what: changed === 0 ? tr('和当前一样') : tr('改了 {n} 项', { n: changed }) })
+  const no = result.skipped.length > 0 ? tr('；已跳过：{list}', { list: trList(result.skipped.map(s => tr('{field}（{reason}）', { field: s.field, reason: s.reason }))) }) : ''
 
   return done + no
 }

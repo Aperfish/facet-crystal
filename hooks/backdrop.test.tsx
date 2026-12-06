@@ -5,6 +5,7 @@
 // Modified 2026-12-05: the start and long-task waves fired from register.tsx.
 // Modified 2026-12-05: start and longDone pulse kinds, finishKind, and the pinned scenes.
 // Modified 2026-12-05: ripple modes, the home screen and the wallpaper flag packed into kind.
+// Modified 2026-12-06: these tests read /facet's replies in English, whatever the machine's locale.
 import { expect, test } from 'claude-code/testing'
 
 import {
@@ -21,6 +22,11 @@ import {
 } from './backdrop.js'
 import { FOLLOW_SCENES, PINNED_SCENES, SCENE_NAMES, sceneFor, sceneSvg } from './scene.js'
 import { CHIMES } from './sound.js'
+
+// /facet's replies in English here, whatever the machine's locale.
+globalThis.__FACET_LOCALE__ = 'en-US'
+// The mod itself runs apart from this file: its language comes from its settings page.
+const EN = { options: { lang: 'en' } } as const
 
 const BACKDROP = {
   plugin: 'facet',
@@ -47,7 +53,7 @@ function catchSets(on) {
   return sets
 }
 
-test('on the desktop the backdrop is the shader over the SVG scene, fed the idle state', async $ => {
+test('on the desktop the backdrop is the shader over the SVG scene, fed the idle state', EN, async $ => {
   const ui = await $.ui.mount(BACKDROP)
   const shader = await ui.find({ type: 'Shader' })
 
@@ -62,7 +68,7 @@ test('on the desktop the backdrop is the shader over the SVG scene, fed the idle
   await ui.unmount()
 })
 
-test('a look that pins its mode tells the shader the scheme', async $ => {
+test('a look that pins its mode tells the shader the scheme', EN, async $ => {
   for (const [scheme, value] of [['dark', 1], ['light', 2]] as const) {
     const ui = await $.ui.mount({ ...BACKDROP, props: { ...BACKDROP.props, overrideColorScheme: scheme } })
     expect((await ui.find({ type: 'Shader' }))?.props.values.scheme).toBe(value)
@@ -70,7 +76,7 @@ test('a look that pins its mode tells the shader the scheme', async $ => {
   }
 })
 
-test('the shader works while the turn runs; a start, an error or a finished turn steps the pulse', async ($, on) => {
+test('the shader works while the turn runs; a start, an error or a finished turn steps the pulse', EN, async ($, on) => {
   on('turn.start', (_, e) => ({ turnId: e.turnId }))
   on('turn.complete', () => ({ text: '' }))
   const valuesNow = async () => {
@@ -105,7 +111,7 @@ test('the shader works while the turn runs; a start, an error or a finished turn
   expect(unpackKind((await valuesNow()).kind).kind).toBe(5)
 })
 
-test('a question steps the pulse as an ask', async ($, on) => {
+test('a question steps the pulse as an ask', EN, async ($, on) => {
   on('clock.now', () => ({ value: 0 }))
   on('tool.call', () => ({ result: { output: 'answered' } }))
   const ui0 = await $.ui.mount(BACKDROP)
@@ -119,7 +125,7 @@ test('a question steps the pulse as an ask', async ($, on) => {
   await ui.unmount()
 })
 
-test('shader values stay in the ranges the shader declares', () => {
+test('shader values stay in the ranges the shader declares', EN, () => {
   const base = { palette: 'warm', scheme: 'light', phase: 'working', tools: 2, contextPercent: 140, rimTone: 'mono', aura: 1.4, pulse: { n: 1003, kind: 2 } }
   expect(shaderValues(base)).toEqual({ palette: 1, scheme: 2, work: 2, context: 1, rimTone: 5, aura: 1, pulse: 3, kind: 2 })
   expect(shaderValues({ ...base, phase: 'compacting', tools: 0, contextPercent: null, rimTone: 'neon', scheme: 'auto' })).toMatchObject({
@@ -130,7 +136,7 @@ test('shader values stay in the ranges the shader declares', () => {
   })
 })
 
-test('/facet rim and /facet aura are stored and reach the shader; bad values are refused', async ($, on) => {
+test('/facet rim and /facet aura are stored and reach the shader; bad values are refused', EN, async ($, on) => {
   const sets = catchSets(on)
   expect((await $.command.run({ command: 'facet', args: 'rim iris' })).text).toContain('rim iris')
   expect((await $.command.run({ command: 'facet', args: 'aura 35' })).text).toContain('aura 35%')
@@ -145,7 +151,7 @@ test('/facet rim and /facet aura are stored and reach the shader; bad values are
   expect(sets.length).toBe(count)
 })
 
-test('the band drops its static rim line while the shader draws, and keeps it with motion off', async ($, on) => {
+test('the band drops its static rim line while the shader draws, and keeps it with motion off', EN, async ($, on) => {
   catchSets(on)
   const band = {
     plugin: 'facet',
@@ -165,7 +171,7 @@ test('the band drops its static rim line while the shader draws, and keeps it wi
   expect(await rimLines()).toBe(1)
 })
 
-test('the terminal and the editor keep their own backdrop, and another scene is left alone', async $ => {
+test('the terminal and the editor keep their own backdrop, and another scene is left alone', EN, async $ => {
   for (const surface of ['terminal', 'vscode']) {
     const ui = await $.ui.mount({ ...BACKDROP, surface })
     expect(await ui.find({ type: 'Shader' })).toBeUndefined()
@@ -176,7 +182,7 @@ test('the terminal and the editor keep their own backdrop, and another scene is 
   await other.unmount()
 })
 
-test('/facet motion off drops the backdrop, shader and all; on brings it back', async ($, on) => {
+test('/facet motion off drops the backdrop, shader and all; on brings it back', EN, async ($, on) => {
   const sets = catchSets(on)
   await $.command.run({ command: 'facet', args: 'motion off' })
   expect(sets.at(-1)?.backdrop).toBeUndefined()
@@ -185,7 +191,7 @@ test('/facet motion off drops the backdrop, shader and all; on brings it back', 
   expect(sets.at(-1)?.backdrop?.scene).toBe('facet-obsidian')
 })
 
-test('a pinned look tints its glass; a look that follows the mode keeps the panel color', async ($, on) => {
+test('a pinned look tints its glass; a look that follows the mode keeps the panel color', EN, async ($, on) => {
   const sets = catchSets(on)
   const tints = {}
   for (const look of ['obsidian-dark', 'daylight-crystal', 'warm-charcoal', 'warm-alabaster']) {
@@ -202,7 +208,7 @@ test('a pinned look tints its glass; a look that follows the mode keeps the pane
   expect(sets.at(-1)?.backdrop?.glass).toEqual({ blur: 28, opacity: 0.4 })
 })
 
-test('sound is off by default; /facet sound on adds the chimes and off takes them away', async ($, on) => {
+test('sound is off by default; /facet sound on adds the chimes and off takes them away', EN, async ($, on) => {
   const sets = catchSets(on)
   await $.command.run({ command: 'facet', args: 'obsidian' })
   expect(sets.at(-1)?.sound).toBeUndefined()
@@ -219,7 +225,7 @@ test('sound is off by default; /facet sound on adds the chimes and off takes the
   expect(refused.text).toContain('Usage')
 })
 
-test('a build that refuses the sound still gets the look, style included', async ($, on) => {
+test('a build that refuses the sound still gets the look, style included', EN, async ($, on) => {
   const sets = []
   const store = new Map([['sound', true]])
   on('store.get', (_, e) => ({ value: store.get(e.key) }))
@@ -239,7 +245,7 @@ test('a build that refuses the sound still gets the look, style included', async
   expect(sets[0].style?.UserMessage).toBeDefined()
 })
 
-test('the style sets type rhythm, both messages and the tool row', async ($, on) => {
+test('the style sets type rhythm, both messages and the tool row', EN, async ($, on) => {
   const sets = catchSets(on)
   await $.command.run({ command: 'facet', args: 'warm' })
   const style = sets.at(-1)?.style
@@ -257,7 +263,7 @@ test('the style sets type rhythm, both messages and the tool row', async ($, on)
   expect(style.Heading.letterSpacing).toBeGreaterThanOrEqual(-1)
 })
 
-test('the crystal spinner takes its lead color and tempo from the mode', async $ => {
+test('the crystal spinner takes its lead color and tempo from the mode', EN, async $ => {
   const svgFor = async mode => {
     const ui = await $.ui.mount({
       plugin: 'facet',
@@ -283,7 +289,7 @@ test('the crystal spinner takes its lead color and tempo from the mode', async $
 })
 
 
-test('the style follows the scheme: a deep shadow on dark, a cool or warm tint on light', async ($, on) => {
+test('the style follows the scheme: a deep shadow on dark, a cool or warm tint on light', EN, async ($, on) => {
   const sets = catchSets(on)
   const shadowOf = async look => {
     await $.command.run({ command: 'facet', args: look })
@@ -300,7 +306,7 @@ test('the style follows the scheme: a deep shadow on dark, a cool or warm tint o
   expect(sets.at(-1)?.style?.ToolUse?.fill?.vector).toBeDefined()
 })
 
-test('/facet blur sets the panels\' blur, stored, and refuses out-of-range values', async ($, on) => {
+test('/facet blur sets the panels\' blur, stored, and refuses out-of-range values', EN, async ($, on) => {
   const sets = catchSets(on)
   expect((await $.command.run({ command: 'facet', args: 'obsidian' })).text).toContain('blur 28')
   expect(sets.at(-1)?.backdrop?.glass?.blur).toBe(28)
@@ -321,7 +327,7 @@ test('/facet blur sets the panels\' blur, stored, and refuses out-of-range value
   expect(sets.length).toBe(count)
 })
 
-test('a theme not drawn yet (no surface attached) pins no status line and logs nothing', async ($, on) => {
+test('a theme not drawn yet (no surface attached) pins no status line and logs nothing', EN, async ($, on) => {
   const store = new Map()
   const statuses = []
   const logs = []
@@ -338,10 +344,10 @@ test('a theme not drawn yet (no surface attached) pins no status line and logs n
   expect(logs).toEqual([])
 })
 
-test('any other reason a theme is not drawn goes to the log, never the status line', async ($, on) => {
+test('any other reason a theme is not drawn goes to the log, never the status line', EN, async ($, on) => {
   const statuses = []
   const logs = []
-  on('store.get', () => ({ value: undefined }))
+  on('store.get', (_, e) => ({ value: undefined }))
   on('store.set', () => ({ value: undefined }))
   on('theme.set', () => ({ value: { isDrawn: false, reason: 'the theme was cleared' } }))
   on('ui.status', (_, e) => (statuses.push(e), { value: undefined }))
@@ -353,7 +359,7 @@ test('any other reason a theme is not drawn goes to the log, never the status li
   expect(logs.join('\n')).toContain('the theme was cleared')
 })
 
-test('the turn waves have kinds of their own, within the range the shader reads', () => {
+test('the turn waves have kinds of their own, within the range the shader reads', EN, () => {
   expect(PULSE_KINDS).toEqual({ error: 1, done: 2, ask: 3, start: 4, longDone: 5 })
   const base = { palette: 'obsidian', scheme: 'auto', phase: 'idle', tools: 0, contextPercent: 0, rimTone: 'default', aura: 0.7 }
   expect(shaderValues({ ...base, pulse: { n: 7, kind: PULSE_KINDS.longDone } }).kind).toBe(5)
@@ -361,7 +367,7 @@ test('the turn waves have kinds of their own, within the range the shader reads'
   expect(shaderValues({ ...base, pulse: { n: 7, kind: -1 } }).kind).toBe(0)
 })
 
-test("a finished turn is an error, a done, or a long task's echo from 15 seconds on", () => {
+test("a finished turn is an error, a done, or a long task's echo from 15 seconds on", EN, () => {
   expect(LONG_TURN_MS).toBe(15_000)
   expect(finishKind({ failed: true, durationMs: 60_000 })).toBe(PULSE_KINDS.error)
   expect(finishKind({ failed: false, durationMs: 900 })).toBe(PULSE_KINDS.done)
@@ -369,7 +375,7 @@ test("a finished turn is an error, a done, or a long task's echo from 15 seconds
   expect(finishKind({ failed: false, durationMs: 15_000 })).toBe(PULSE_KINDS.longDone)
 })
 
-test('pinned scenes draw one mode and never flip; the following ones keep prefers-color-scheme', () => {
+test('pinned scenes draw one mode and never flip; the following ones keep prefers-color-scheme', EN, () => {
   expect(FOLLOW_SCENES).toEqual(['obsidian', 'warm'])
   expect(PINNED_SCENES).toEqual(['obsidian-dark', 'obsidian-light', 'warm-dark', 'warm-light'])
   expect(SCENE_NAMES).toEqual([...FOLLOW_SCENES, ...PINNED_SCENES])
@@ -391,14 +397,14 @@ test('pinned scenes draw one mode and never flip; the following ones keep prefer
   }
 })
 
-test('sceneFor names the pinned scene for a pinned mode and the following one for auto', () => {
+test('sceneFor names the pinned scene for a pinned mode and the following one for auto', EN, () => {
   expect(sceneFor('obsidian', 'dark')).toBe('facet-obsidian-dark')
   expect(sceneFor('warm', 'light')).toBe('facet-warm-light')
   expect(sceneFor('warm', 'auto')).toBe('facet-warm')
   expect(sceneFor('neon', 'dark')).toBe('facet-obsidian-dark')
 })
 
-test('a pinned scene reaches the backdrop as its own Svg', async $ => {
+test('a pinned scene reaches the backdrop as its own Svg', EN, async $ => {
   const ui = await $.ui.mount({ ...BACKDROP, props: { ...BACKDROP.props, scene: 'facet-warm-light', overrideColorScheme: 'light' } })
   expect((await ui.find({ type: 'Svg' }))?.props.source).toBe(sceneSvg('warm-light'))
   expect((await ui.find({ type: 'Shader' }))?.props.values).toMatchObject({ palette: 0, scheme: 2 })
@@ -407,14 +413,14 @@ test('a pinned scene reaches the backdrop as its own Svg', async $ => {
 
 const IDLE = { palette: 'warm', scheme: 'auto', phase: 'idle', tools: 0, contextPercent: 0, rimTone: 'default', aura: 0.7 }
 
-test('ripple modes are off, home only and everywhere, by name or number; anything else is everywhere', () => {
+test('ripple modes are off, home only and everywhere, by name or number; anything else is everywhere', EN, () => {
   expect(RIPPLE_MODES).toEqual(['off', 'home', 'on'])
   expect(['off', 'home', 'on'].map(rippleCode)).toEqual([0, 1, 2])
   expect([0, 1, 2, -3, 7, 1.4].map(rippleCode)).toEqual([0, 1, 2, 0, 2, 1])
   expect([undefined, 'convRipple', NaN].map(rippleCode)).toEqual([2, 2, 2])
 })
 
-test('kind packs the event with the ripple mode, home and wallpaper, and unpacks to the same', () => {
+test('kind packs the event with the ripple mode, home and wallpaper, and unpacks to the same', EN, () => {
   const seen = new Set()
   for (const kind of [0, 1, 2, 3, 4, 5]) {
     for (const ripples of [0, 1, 2]) {
@@ -443,7 +449,7 @@ test('kind packs the event with the ripple mode, home and wallpaper, and unpacks
   }
 })
 
-test('shaderValues carries the ripple mode, the home screen and the wallpaper in kind', () => {
+test('shaderValues carries the ripple mode, the home screen and the wallpaper in kind', EN, () => {
   const pulse = { n: 3, kind: PULSE_KINDS.start }
   // Left out, the modes keep today's look and kind is the bare event.
   expect(shaderValues({ ...IDLE, pulse }).kind).toBe(PULSE_KINDS.start)

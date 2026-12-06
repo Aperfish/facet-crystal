@@ -3,8 +3,11 @@
 // Copyright (C) 2026 RMvdesi
 // Modified 2026-12-04: new file, the usage pane's figures: quota time-to-limit, token sums.
 // Modified 2026-12-05: the gateway's spend limit, quota labels and colours, the session's
+// Modified 2026-12-06: text in the language chosen with /facet lang (hooks/i18n.js).
 // streamed output and time for an average speed, 5-step average, cache-miss causes, and a
 // select's options that keep an off-grid current value.
+
+import { tr, trList } from './i18n.js'
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -16,10 +19,10 @@ export const WINDOW_MS = { five_hour: 5 * HOUR, seven_day: 7 * DAY }
 /** 90 min → "1 小时 30 分", 50 h → "2 天 2 小时". */
 export function spanText(ms) {
   const minutes = Math.max(1, Math.round(ms / MINUTE))
-  if (minutes < 60) return `${minutes} 分`
-  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分`
+  if (minutes < 60) return tr('{n} 分', { n: minutes })
+  if (minutes < 24 * 60) return tr('{h} 小时 {m} 分', { h: Math.floor(minutes / 60), m: minutes % 60 })
 
-  return `${Math.floor(minutes / (24 * 60))} 天 ${Math.floor((minutes % (24 * 60)) / 60)} 小时`
+  return tr('{d} 天 {h} 小时', { d: Math.floor(minutes / (24 * 60)), h: Math.floor((minutes % (24 * 60)) / 60) })
 }
 
 /**
@@ -27,18 +30,18 @@ export function spanText(ms) {
  * time elapsed, carried on at the same rate. `resetsAt` is epoch ms.
  */
 export function limitEstimate(percentUsed, resetsAt, now, windowMs) {
-  if (percentUsed >= 100) return '已达上限'
-  if (resetsAt === undefined || !Number.isFinite(resetsAt)) return '重置时间未知'
+  if (percentUsed >= 100) return tr('已达上限')
+  if (resetsAt === undefined || !Number.isFinite(resetsAt)) return tr('重置时间未知')
   const untilReset = resetsAt - now
   const elapsed = windowMs - untilReset
 
-  if (untilReset <= 0) return '窗口已重置'
-  if (percentUsed <= 0 || elapsed < 5 * MINUTE) return '用量太少，暂无法估算'
+  if (untilReset <= 0) return tr('窗口已重置')
+  if (percentUsed <= 0 || elapsed < 5 * MINUTE) return tr('用量太少，暂无法估算')
   const untilFull = ((100 - percentUsed) / percentUsed) * elapsed
 
-  if (untilFull >= untilReset) return `按此速度重置前不会触顶（${spanText(untilReset)}后重置）`
+  if (untilFull >= untilReset) return tr('按此速度重置前不会触顶（{reset}后重置）', { reset: spanText(untilReset) })
 
-  return `按此速度约 ${spanText(untilFull)} 后触顶（${spanText(untilReset)}后重置）`
+  return tr('按此速度约 {full} 后触顶（{reset}后重置）', { full: spanText(untilFull), reset: spanText(untilReset) })
 }
 
 /** Sums a subagent's per-request usage into the four figures the pane shows. */
@@ -61,11 +64,24 @@ export function hitRate(cacheRead, inputTotal) {
 
 /** "缓存剩余 m:ss" from the cache's expiry and now, both epoch ms; "已过期" past it. */
 export function cacheLeft(expiresAt, now) {
-  if (expiresAt === undefined) return '缓存：暂无'
+  if (expiresAt === undefined) return tr('缓存：暂无')
   const left = Math.ceil((expiresAt - now) / 1000)
-  if (left <= 0) return '缓存已过期'
+  if (left <= 0) return tr('缓存已过期')
 
-  return `缓存剩余 ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`
+  return tr('缓存剩余 {t}', { t: clockText(left) })
+}
+
+/** m:ss from whole seconds. */
+export function clockText(left) {
+  return `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`
+}
+
+/** The cache's time left without the word cache, for the narrow widget: "剩余 m:ss", "已过期" or a dash. */
+export function cacheLeftShort(expiresAt, now) {
+  if (expiresAt === undefined) return '—'
+  const left = Math.ceil((expiresAt - now) / 1000)
+
+  return left <= 0 ? tr('已过期') : tr('剩余 {t}', { t: clockText(left) })
 }
 
 const EIGHTHS = ' ▁▂▃▄▅▆▇█'
@@ -115,7 +131,7 @@ export function sessionSpeed(split) {
 
 /** A rate-limit window's label by its `kind`; an unknown kind shows as it is. */
 export function quotaLabel(kind) {
-  return kind === 'five_hour' ? '5 小时窗口' : kind === 'seven_day' ? '每周窗口' : kind === 'spend_limit' ? '花费上限（网关估算）' : kind
+  return kind === 'five_hour' ? tr('5 小时窗口') : kind === 'seven_day' ? tr('每周窗口') : kind === 'spend_limit' ? tr('花费上限（网关估算）') : kind
 }
 
 /** The theme key a quota bar fills with: error from 92%, warning from 80%, else the surface's own. */
@@ -129,11 +145,11 @@ export function quotaColor(percentUsed) {
  */
 export function quotaLine(kind, percentUsed, resetsAt, now) {
   if (kind in WINDOW_MS) return limitEstimate(percentUsed, resetsAt, now, WINDOW_MS[kind])
-  const reset = resetsAt === undefined || !Number.isFinite(resetsAt) ? '重置时间未知' : resetsAt <= now ? '已重置' : `${spanText(resetsAt - now)}后重置`
-  if (percentUsed > 100) return `已超出 ${Math.round(percentUsed - 100)}%（${reset}）`
-  if (percentUsed >= 100) return `已达上限（${reset}）`
+  const reset = resetsAt === undefined || !Number.isFinite(resetsAt) ? tr('重置时间未知') : resetsAt <= now ? tr('已重置') : tr('{span}后重置', { span: spanText(resetsAt - now) })
+  if (percentUsed > 100) return tr('已超出 {p}%（{reset}）', { p: Math.round(percentUsed - 100), reset })
+  if (percentUsed >= 100) return tr('已达上限（{reset}）', { reset })
 
-  return `网关按 token 估算，不是账单（${reset}）`
+  return tr('网关按 token 估算，不是账单（{reset}）', { reset })
 }
 
 const MISS_LABELS = {
@@ -161,7 +177,7 @@ const MISS_LABELS = {
 export function missText(causes) {
   if (causes === undefined || causes.length === 0) return null
 
-  return causes.map(c => MISS_LABELS[c] ?? c).join('、')
+  return trList(causes.map(c => (MISS_LABELS[c] === undefined ? c : tr(MISS_LABELS[c]))))
 }
 
 /**

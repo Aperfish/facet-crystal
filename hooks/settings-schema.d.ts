@@ -3,10 +3,11 @@
 // Copyright (C) 2026 RMvdesi
 // Modified 2026-12-05: new file, the types of settings-schema.js.
 // Modified 2026-12-06: motion levels, frame rates and the menu switch.
+// Modified 2026-12-06: the language setting (lang).
 
 export type SettingKey =
   | 'look' | 'accent' | 'corner' | 'aura' | 'motion' | 'fps' | 'glass' | 'blur' | 'rim'
-  | 'pet' | 'pets' | 'spinner' | 'fold' | 'toolrows' | 'menu' | 'hud' | 'sound' | 'soundTool'
+  | 'pet' | 'pets' | 'spinner' | 'fold' | 'toolrows' | 'menu' | 'hud' | 'sound' | 'soundTool' | 'lang'
 export type MotionLevel = 'off' | 'subtle' | 'standard' | 'ultra'
 export type FrameRate = '30' | '60'
 export type SettingValue = string | number | boolean

@@ -4,7 +4,10 @@
 // Modified 2026-12-04: new file; finds the long fenced blocks of a reply's markdown
 // and folds them to their first lines, for the AssistantMessage hook in transcript.tsx.
 // Modified 2026-12-05: a breathing ring on the running dot, a hover group per fold bar,
+// Modified 2026-12-06: text in the language chosen with /facet lang (hooks/i18n.js).
 // and long Glob and WebFetch results fold too.
+
+import { tr } from './i18n.js'
 
 /** Prism's MIN_CODE_FOLD_LINES: a block this long or longer gets the fold pill. */
 export const MIN_FOLD_LINES = 48
@@ -91,7 +94,7 @@ export function fenceText(block, isFolded) {
 
 /** Prism's zh-CN pill labels: `折叠 (N行)` while open, `展开 (N行)` while folded. */
 export function foldLabel(block, isFolded) {
-  return `${isFolded ? '展开' : '折叠'} (${block.body.length}行)`
+  return tr(isFolded ? '展开 ({n}行)' : '折叠 ({n}行)', { n: block.body.length })
 }
 
 /** Prism's label with the language in front: `ts · 折叠 (60行)`. */
@@ -122,7 +125,7 @@ export function foldOutput(text) {
 
   return {
     count: lines.length,
-    folded: [...lines.slice(0, OUTPUT_SHOWN_LINES), `⋯ 另有 ${lines.length - OUTPUT_SHOWN_LINES} 行`].join('\n'),
+    folded: [...lines.slice(0, OUTPUT_SHOWN_LINES), tr('⋯ 另有 {n} 行', { n: lines.length - OUTPUT_SHOWN_LINES })].join('\n'),
   }
 }
 

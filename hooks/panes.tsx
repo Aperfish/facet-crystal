@@ -28,6 +28,7 @@
 // own (glyph, heading, a faint wash and edge), gradient gems by the title and the presets.
 // Modified 2026-12-06: shown as Facet crystal (the plugin id and /facet stay).
 // Modified 2026-12-06: the usage pane laid out again in the settings pane's language: a header
+// Modified 2026-12-06: text in the language chosen with /facet lang (hooks/i18n.js).
 // with a gem, the turns and steps and the settings button, four overview tiles, and titled
 // groups each in a hue of its own; the context breakdown two a line.
 
@@ -38,6 +39,8 @@ import type { Lead, Palette, Parts } from '../types'
 import { EMPTY_TELEMETRY, formatTokens, ringSvg } from './hud.js'
 import { DEFAULT_LOOK, LOOKS, MODES } from './palettes.js'
 import { SETTINGS_PANE, SETTINGS_TITLE, USAGE_PANE, USAGE_TITLE } from './panes-ids.js'
+import { tr } from './i18n.js'
+import { cacheLeftShort } from './panes-math.js'
 // /facet's own handler, called directly: the engine skips a plugin's own hooks on that plugin's
 // own $.command.run, so a button sent through it reached no Facet handler. (A cycle, safe: these
 // are only called from a press, long after both modules have loaded.)
@@ -141,11 +144,11 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column">
         {beneath}
-        <Button key="facet-open-usage" onPress={async () => { await cueUsageGaze($); return $.ui.open({ id: USAGE_PANE, title: USAGE_TITLE }) }}>
-          打开 Facet crystal 用量
+        <Button key="facet-open-usage" onPress={async () => { await cueUsageGaze($); return $.ui.open({ id: USAGE_PANE, title: tr(USAGE_TITLE) }) }}>
+          {tr('打开 Facet crystal 用量')}
         </Button>
-        <Button key="facet-open-settings" onPress={() => $.ui.open({ id: SETTINGS_PANE, title: SETTINGS_TITLE })}>
-          打开 Facet crystal 设置
+        <Button key="facet-open-settings" onPress={() => $.ui.open({ id: SETTINGS_PANE, title: tr(SETTINGS_TITLE) })}>
+          {tr('打开 Facet crystal 设置')}
         </Button>
       </Box>
     )
@@ -178,11 +181,11 @@ async function drawUsage($: EngineInterface, e: PaneInput) {
   const ink = lookInk(await storedLook($))
 
   if (isWidget) {
-    const left = usage?.promptCache?.expiresAt === undefined ? '—' : cacheLeft(usage.promptCache.expiresAt, now).replace('缓存', '')
+    const left = cacheLeftShort(usage?.promptCache?.expiresAt, now)
 
     return (
       <Box flexDirection="row" alignItems="center" gap={1}>
-        {pic(undefined, ringSvg(percent ?? null, tone), percent === null ? '上下文 —' : `上下文 ${Math.round(percent)}%`, 16, 16)}
+        {pic(undefined, ringSvg(percent ?? null, tone), percent === null ? tr('上下文 —') : tr('上下文 {p}%', { p: Math.round(percent) }), 16, 16)}
         <Box flexDirection="column">
           <Text weight="semibold" tabular>{percent === null ? '—' : `${Math.round(percent)}%`}</Text>
           <Text dimColor tabular>{`5h ${t.fiveHour === null ? '—' : `${Math.round(t.fiveHour)}%`} · ${left}`}</Text>
@@ -200,7 +203,7 @@ async function drawUsage($: EngineInterface, e: PaneInput) {
   // sets entries two a line.
   const swatch = (key: string, dark: string, light: string, opacity: number, label: string, half = false) => (
     <Box key={key} flexDirection="row" alignItems="center" gap={1} {...(half ? { width: '47%', flexGrow: 1, minWidth: 18 } : {})}>
-      {Svg === undefined ? null : <Svg key={`${key}-sq`} source={squareSvg(dark, light, opacity)} alt="色块" width={10} height={10} />}
+      {Svg === undefined ? null : <Svg key={`${key}-sq`} source={squareSvg(dark, light, opacity)} alt={tr('色块')} width={10} height={10} />}
       <Text size="caption" dimColor wrap="truncate">
         {label}
       </Text>
@@ -208,7 +211,7 @@ async function drawUsage($: EngineInterface, e: PaneInput) {
   )
   const legend = (
     <Box key="legend" flexDirection="row" flexWrap="wrap" columnGap={2}>
-      {PART_LABELS.map((label, i) => swatch(`legend-${i}`, ink.dark.parts[i] ?? ink.dark.track, ink.light.parts[i] ?? ink.light.track, 1, label))}
+      {PART_LABELS.map((label, i) => swatch(`legend-${i}`, ink.dark.parts[i] ?? ink.dark.track, ink.light.parts[i] ?? ink.light.track, 1, tr(label)))}
     </Box>
   )
   const breakdown = usage?.context.breakdown
@@ -220,7 +223,7 @@ async function drawUsage($: EngineInterface, e: PaneInput) {
   const ttft = t.ttft === undefined || t.ttft === null ? '—' : `${(t.ttft / 1000).toFixed(1)}s`
   const figures = (counts: number[]) => (
     <Text dimColor tabular size="caption">
-      {`输入 ${formatTokens(counts[0] ?? 0)} · 缓存写 ${formatTokens(counts[1] ?? 0)} · 缓存读 ${formatTokens(counts[2] ?? 0)} · 输出 ${formatTokens(counts[3] ?? 0)}`}
+      {tr('输入 {i} · 缓存写 {w} · 缓存读 {r} · 输出 {o}', { i: formatTokens(counts[0] ?? 0), w: formatTokens(counts[1] ?? 0), r: formatTokens(counts[2] ?? 0), o: formatTokens(counts[3] ?? 0) })}
     </Text>
   )
   // A fill's hue: calm, then amber past 80% and rose past 92%, as the quota bars warn.
@@ -275,16 +278,16 @@ async function drawUsage($: EngineInterface, e: PaneInput) {
         <Box key="head-left" flexDirection="row" alignItems="center" gap={1}>
           {pic('head-gem', gemSvg('facet-gem-usage', HUES.cobalt, HUES.teal, HUES.iris), 'Facet crystal', 30, 30)}
           <Box key="head-text" flexDirection="column">
-            <Text key="head-title" size="title" weight="semibold">用量</Text>
+            <Text key="head-title" size="title" weight="semibold">{tr('用量')}</Text>
             <Box key="head-now" flexDirection="row" flexWrap="wrap" gap="xs">
-              <Text key="head-now-turns" size="caption" color={HUES.teal} tabular>{`${t.turns} 轮 ${t.steps} 步`}</Text>
+              <Text key="head-now-turns" size="caption" color={HUES.teal} tabular>{tr('{turns} 轮 {steps} 步', { turns: t.turns, steps: t.steps })}</Text>
               <Text key="head-now-dot" size="caption" dimColor>·</Text>
               <Text key="head-now-tokens" size="caption" color={HUES.iris} tabular>{`${formatTokens(t.tokens)} token`}</Text>
             </Box>
           </Box>
         </Box>
-        <Button key="usage-settings" variant="secondary" onPress={() => $.ui.open({ id: SETTINGS_PANE, title: SETTINGS_TITLE })}>
-          ⚙ 设置
+        <Button key="usage-settings" variant="secondary" onPress={() => $.ui.open({ id: SETTINGS_PANE, title: tr(SETTINGS_TITLE) })}>
+          {tr('⚙ 设置')}
         </Button>
       </Box>
 
@@ -293,25 +296,25 @@ async function drawUsage($: EngineInterface, e: PaneInput) {
         {tile(
           'tile-context',
           fillHue(percent),
-          '上下文',
+          tr('上下文'),
           percent === null ? '—' : `${Math.round(percent)}%`,
-          usage?.context.tokens === undefined ? '窗口占用' : `${formatTokens(usage.context.tokens)} / ${formatTokens(usage.context.window)}`,
+          usage?.context.tokens === undefined ? tr('窗口占用') : `${formatTokens(usage.context.tokens)} / ${formatTokens(usage.context.window)}`,
         )}
-        {tile('tile-hit', 'teal', '缓存命中', rate === null ? '—' : `${rate}%`, `读 ${formatTokens(t.cacheRead)}`)}
-        {tile('tile-speed', 'iris', '速度', speedText(t.tps), `tok/s · 首字 ${ttft}`)}
+        {tile('tile-hit', 'teal', tr('缓存命中'), rate === null ? '—' : `${rate}%`, tr('读 {n}', { n: formatTokens(t.cacheRead) }))}
+        {tile('tile-speed', 'iris', tr('速度'), speedText(t.tps), tr('tok/s · 首字 {t}', { t: ttft }))}
         {tile(
           'tile-quota',
           five === undefined ? 'slate' : fillHue(five.percentUsed) === 'cobalt' ? 'orange' : fillHue(five.percentUsed),
-          '额度',
+          tr('额度'),
           five === undefined ? '—' : `${Math.round(five.percentUsed)}%`,
-          five === undefined ? '没有读数' : `${quotaLabel(five.kind)} · 已用`,
+          five === undefined ? tr('没有读数') : tr('{label} · 已用', { label: quotaLabel(five.kind) }),
         )}
       </Box>
 
-      {group('usage-context', '上下文', 'cobalt', '◔', [
+      {group('usage-context', tr('上下文'), 'cobalt', '◔', [
         <Progress
           key="context-bar"
-          label="上下文窗口"
+          label={tr('上下文窗口')}
           value={percent ?? 0}
           max={100}
           valueText={
@@ -319,12 +322,12 @@ async function drawUsage($: EngineInterface, e: PaneInput) {
               ? percent === null
                 ? '—'
                 : `${Math.round(percent)}%`
-              : `${formatTokens(usage.context.tokens)} / ${formatTokens(usage.context.window)}（${Math.round(percent ?? 0)}%）`
+              : tr('{used} / {window}（{p}%）', { used: formatTokens(usage.context.tokens), window: formatTokens(usage.context.window), p: Math.round(percent ?? 0) })
           }
         />,
         breakdown === undefined || rows === undefined || rows.rows.length === 0 ? null : (
           <Box key="breakdown" flexDirection="column" gap="xs">
-            {pic('breakdown-bar', stackSvg(rows.rows, breakdown.rawMaxTokens, rows.colors), '上下文分类构成', 260, 12)}
+            {pic('breakdown-bar', stackSvg(rows.rows, breakdown.rawMaxTokens, rows.colors), tr('上下文分类构成'), 260, 12)}
             <Box key="breakdown-rows" flexDirection="row" flexWrap="wrap" columnGap={2}>
               {rows.rows.map(row =>
                 swatch(
@@ -332,7 +335,7 @@ async function drawUsage($: EngineInterface, e: PaneInput) {
                   row.dark,
                   row.light,
                   row.opacity,
-                  `${row.name} ${formatTokens(row.tokens)}（${breakdown.rawMaxTokens > 0 ? Math.round((row.tokens / breakdown.rawMaxTokens) * 100) : 0}%）`,
+                  tr('{name} {tokens}（{p}%）', { name: row.name, tokens: formatTokens(row.tokens), p: breakdown.rawMaxTokens > 0 ? Math.round((row.tokens / breakdown.rawMaxTokens) * 100) : 0 }),
                   true,
                 ),
               )}
@@ -345,63 +348,63 @@ async function drawUsage($: EngineInterface, e: PaneInput) {
             variant="primary"
             onPress={async () => {
               const done = await $.session.compact().then(
-                result => (result.skip === undefined ? '已压缩上下文' : '压缩被跳过'),
-                () => '现在不能压缩（回合还在进行？）',
+                result => tr(result.skip === undefined ? '已压缩上下文' : '压缩被跳过'),
+                () => tr('现在不能压缩（回合还在进行？）'),
               )
               $.ui.toast(done)
               await $.ui.invalidate('ui.render')
             }}
           >
-            立即压缩
+            {tr('立即压缩')}
           </Button>
         ) : null,
       ])}
 
-      {group('usage-tokens', 'token 与速度', 'teal', '∿', [
-        <Text key="tokens-main" size="caption" weight="semibold">主对话</Text>,
-        pic('seg-main', segmentSvg(mainCounts, ink, 'facet-seg-main'), '主对话 token 构成', 260, 10),
+      {group('usage-tokens', tr('token 与速度'), 'teal', '∿', [
+        <Text key="tokens-main" size="caption" weight="semibold">{tr('主对话')}</Text>,
+        pic('seg-main', segmentSvg(mainCounts, ink, 'facet-seg-main'), tr('主对话 token 构成'), 260, 10),
         figures(mainCounts),
         hasSub ? (
           <Box key="tokens-sub" flexDirection="column" gap="xs">
-            <Text key="tokens-sub-label" size="caption" weight="semibold">子代理</Text>
-            {pic('seg-sub', segmentSvg(subCounts, ink, 'facet-seg-sub'), '子代理 token 构成', 260, 10)}
+            <Text key="tokens-sub-label" size="caption" weight="semibold">{tr('子代理')}</Text>
+            {pic('seg-sub', segmentSvg(subCounts, ink, 'facet-seg-sub'), tr('子代理 token 构成'), 260, 10)}
             {figures(subCounts)}
           </Box>
         ) : null,
         legend,
         <Box key="tokens-charts" flexDirection="row" flexWrap="wrap" alignItems="center" gap={2}>
           <Box key="tokens-hit" flexDirection="row" alignItems="center" gap={1}>
-            {pic(undefined, hitRingSvg(rate, ink), rate === null ? '缓存命中率 —' : `缓存命中率 ${rate}%`, 36, 36)}
-            <Text dimColor tabular>{rate === null ? '缓存命中率 —' : `缓存命中率 ${rate}%`}</Text>
+            {pic(undefined, hitRingSvg(rate, ink), rate === null ? tr('缓存命中率 —') : tr('缓存命中率 {p}%', { p: rate }), 36, 36)}
+            <Text dimColor tabular>{rate === null ? tr('缓存命中率 —') : tr('缓存命中率 {p}%', { p: rate })}</Text>
           </Box>
           <Box key="tokens-spark" flexDirection="row" alignItems="center" gap={1}>
-            {pic(undefined, sparkSvg(books.tps, ink), 'tok/s 走势', 160, 28)}
+            {pic(undefined, sparkSvg(books.tps, ink), tr('tok/s 走势'), 160, 28)}
             <Text dimColor tabular>{t.tps === null ? '— tok/s' : `${Math.round(t.tps)} tok/s`}</Text>
           </Box>
         </Box>,
         <Text key="speeds" size="caption" dimColor tabular>
-          {`首字 ${ttft} · 最新 ${speedText(t.tps)} · 近 5 步 ${speedText(avg5)} · 全程 ${speedText(avgAll)} tok/s`}
+          {tr('首字 {ttft} · 最新 {last} · 近 5 步 {avg5} · 全程 {all} tok/s', { ttft, last: speedText(t.tps), avg5: speedText(avg5), all: speedText(avgAll) })}
         </Text>,
         usage?.cost === undefined ? null : (
-          <Text key="cost" size="caption" dimColor tabular>{`估算费用 $${usage.cost.usd.toFixed(2)}（本地按标价估算，不是账单）`}</Text>
+          <Text key="cost" size="caption" dimColor tabular>{tr('估算费用 ${usd}（本地按标价估算，不是账单）', { usd: usage.cost.usd.toFixed(2) })}</Text>
         ),
       ])}
 
-      {group('usage-cache', '提示缓存', 'amber', '⧗', [
+      {group('usage-cache', tr('提示缓存'), 'amber', '⧗', [
         Client === undefined ? (
           <Text key="cache-left" dimColor>{cacheLeft(usage?.promptCache?.expiresAt, now)}</Text>
         ) : (
-          <Client key="facet-ttl" module="./panes-ttl.tsx" props={{ expiresAt: usage?.promptCache?.expiresAt ?? null }} />
+          <Client key="facet-ttl" module="./panes-ttl.tsx" props={{ expiresAt: usage?.promptCache?.expiresAt ?? null, none: tr('缓存：暂无'), expired: tr('缓存已过期'), left: tr('缓存剩余 {t}') }} />
         ),
-        cache === undefined ? null : <Text key="cache-ttl" size="caption" dimColor>{`有效期 ${cache.ttl === '1h' ? '1 小时' : '5 分钟'}`}</Text>,
+        cache === undefined ? null : <Text key="cache-ttl" size="caption" dimColor>{tr('有效期 {ttl}', { ttl: tr(cache.ttl === '1h' ? '1 小时' : '5 分钟') })}</Text>,
         cache?.recacheTokens === undefined ? null : (
-          <Text key="recache" size="caption" dimColor tabular>{`冷了以后重新写入约 ${formatTokens(cache.recacheTokens)} token`}</Text>
+          <Text key="recache" size="caption" dimColor tabular>{tr('冷了以后重新写入约 {n} token', { n: formatTokens(cache.recacheTokens) })}</Text>
         ),
-        misses === null ? null : <Text key="misses" size="caption" dimColor>{`上次未命中：${misses}`}</Text>,
+        misses === null ? null : <Text key="misses" size="caption" dimColor>{tr('上次未命中：{m}', { m: misses })}</Text>,
       ])}
 
-      {group('usage-quota', '额度', 'orange', '▦', [
-        windows.length === 0 ? <Text key="quota-none" dimColor>当前账户没有额度窗口读数</Text> : null,
+      {group('usage-quota', tr('额度'), 'orange', '▦', [
+        windows.length === 0 ? <Text key="quota-none" dimColor>{tr('当前账户没有额度窗口读数')}</Text> : null,
         ...windows.map(w => (
           <Box key={`quota-${w.kind}`} flexDirection="column">
             <Progress
@@ -416,8 +419,8 @@ async function drawUsage($: EngineInterface, e: PaneInput) {
         )),
       ])}
 
-      {group('usage-agents', '子代理', 'iris', '❖', [
-        agents.length === 0 ? <Text key="agents-none" dimColor>本会话还没有子代理</Text> : null,
+      {group('usage-agents', tr('子代理'), 'iris', '❖', [
+        agents.length === 0 ? <Text key="agents-none" dimColor>{tr('本会话还没有子代理')}</Text> : null,
         ...agents.map(agent => {
           const sum = (agent.usage ?? []).reduce(
             (n, u) => ({
@@ -431,7 +434,7 @@ async function drawUsage($: EngineInterface, e: PaneInput) {
 
           return (
             <Text key={`agent-${agent.id}`} dimColor tabular wrap="truncate">
-              {`${agent.name ?? agent.description} · 输入 ${formatTokens(sum.input)} · 缓存读 ${formatTokens(sum.cacheRead)} · 缓存写 ${formatTokens(sum.cacheWrite)} · 输出 ${formatTokens(sum.output)}${agent.cost === undefined ? '' : ` · 约 $${agent.cost.usd.toFixed(2)}`}`}
+              {tr('{name} · 输入 {i} · 缓存读 {r} · 缓存写 {w} · 输出 {o}', { name: agent.name ?? agent.description, i: formatTokens(sum.input), r: formatTokens(sum.cacheRead), w: formatTokens(sum.cacheWrite), o: formatTokens(sum.output) }) + (agent.cost === undefined ? '' : tr(' · 约 ${usd}', { usd: agent.cost.usd.toFixed(2) }))}
             </Text>
           )
         }),
@@ -526,6 +529,7 @@ const TAB_GROUPS: Partial<Record<TabId, readonly Group[]>> = {
     { title: '光晕与形状', hue: 'amber', glyph: '✦', keys: ['aura', 'corner'] },
     { title: '动效', hue: 'teal', glyph: '∿', keys: ['motion', 'fps'] },
     { title: '磨砂玻璃', hue: 'cobalt', glyph: '❖', keys: ['glass', 'blur'] },
+    { title: '语言', hue: 'slate', glyph: '文', keys: ['lang'] },
   ],
   interaction: [
     { title: '桌宠', hue: 'orange', glyph: '✿', keys: ['pets', 'pet'] },
@@ -577,7 +581,7 @@ async function drawSettings($: EngineInterface, e: PaneInput) {
     if (spec.control === 'switch') {
       return (
         <Button key={`toggle-${key}`} variant={value === true ? 'primary' : 'secondary'} onPress={() => set(key, value !== true)}>
-          {value === true ? '● 开' : '○ 关'}
+          {tr(value === true ? '● 开' : '○ 关')}
         </Button>
       )
     }
@@ -588,9 +592,9 @@ async function drawSettings($: EngineInterface, e: PaneInput) {
       return (
         <Select
           key={`select-${key}`}
-          label={spec.title}
+          label={tr(spec.title)}
           value={String(value)}
-          options={values.map(v => ({ value: v, label: label(v) }))}
+          options={values.map(v => ({ value: v, label: tr(label(v)) }))}
           onSelect={v => set(key, Number(v))}
         />
       )
@@ -603,7 +607,7 @@ async function drawSettings($: EngineInterface, e: PaneInput) {
             const one = LOOKS[name]
             const modes = [one.dark, one.light].filter((m): m is keyof typeof MODES => m !== undefined)
             const on = name === value
-            const kind = modes.length > 1 ? '随系统明暗' : one.dark !== undefined ? '固定暗色' : '固定亮色'
+            const kind = tr(modes.length > 1 ? '随系统明暗' : one.dark !== undefined ? '固定暗色' : '固定亮色')
 
             return (
               <Box
@@ -625,7 +629,7 @@ async function drawSettings($: EngineInterface, e: PaneInput) {
                   {lookName(one.label)}
                 </Button>
                 <Text key={`look-${name}-kind`} size="caption" {...(on ? { color: HUES.iris } : { dimColor: true })}>
-                  {on ? `${kind} · 使用中` : kind}
+                  {on ? tr('{kind} · 使用中', { kind }) : kind}
                 </Text>
               </Box>
             )
@@ -644,7 +648,7 @@ async function drawSettings($: EngineInterface, e: PaneInput) {
       <Box key={`seg-${key}`} flexDirection="row" flexWrap="wrap" gap="xs">
         {options.map(([v, label]) => (
           <Button key={`seg-${key}-${String(v)}`} variant={v === value ? 'primary' : 'secondary'} onPress={() => set(key, v)}>
-            {label}
+            {tr(label)}
           </Button>
         ))}
       </Box>
@@ -657,11 +661,11 @@ async function drawSettings($: EngineInterface, e: PaneInput) {
    */
   const row = (key: SettingKey) => {
     const spec = SETTINGS_SCHEMA[key]
-    const note = key === 'soundTool' && current.sound !== true ? `${spec.desc}（提示音现在是关的）` : spec.desc
+    const note = key === 'soundTool' && current.sound !== true ? tr('{desc}（提示音现在是关的）', { desc: tr(spec.desc) }) : tr(spec.desc)
     const beside = spec.control === 'switch' || spec.control === 'select'
     const text = (
       <Box key={`row-${key}-text`} flexDirection="column" flexGrow={1} flexShrink={1} minWidth={16}>
-        <Text key={`row-${key}-title`} weight="semibold">{spec.title}</Text>
+        <Text key={`row-${key}-title`} weight="semibold">{tr(spec.title)}</Text>
         <Text key={`row-${key}-desc`} size="caption" dimColor>{note}</Text>
       </Box>
     )
@@ -722,14 +726,14 @@ async function drawSettings($: EngineInterface, e: PaneInput) {
             <Box key="head-now" flexDirection="row" flexWrap="wrap" gap="xs">
               <Text key="head-now-look" size="caption" color={HUES.iris}>{lookName(lookLabel)}</Text>
               <Text key="head-now-dot1" size="caption" dimColor>·</Text>
-              <Text key="head-now-motion" size="caption" color={HUES.teal}>{`动效${optionLabel('motion')}`}</Text>
+              <Text key="head-now-motion" size="caption" color={HUES.teal}>{tr('动效{level}', { level: tr(optionLabel('motion')) })}</Text>
               <Text key="head-now-dot2" size="caption" dimColor>·</Text>
-              <Text key="head-now-aura" size="caption" color={HUES.amber}>{`光晕 ${current.aura}%`}</Text>
+              <Text key="head-now-aura" size="caption" color={HUES.amber}>{tr('光晕 {p}%', { p: current.aura })}</Text>
             </Box>
           </Box>
         </Box>
-        <Button key="settings-usage" variant="secondary" onPress={async () => { await cueUsageGaze($); return $.ui.open({ id: USAGE_PANE, title: USAGE_TITLE }) }}>
-          ◔ 用量
+        <Button key="settings-usage" variant="secondary" onPress={async () => { await cueUsageGaze($); return $.ui.open({ id: USAGE_PANE, title: tr(USAGE_TITLE) }) }}>
+          {tr('◔ 用量')}
         </Button>
       </Box>
 
@@ -737,7 +741,7 @@ async function drawSettings($: EngineInterface, e: PaneInput) {
       <Box key="presets" flexDirection="column" gap="xs">
         <Box key="presets-head" flexDirection="row" alignItems="center" gap="xs" paddingX={1}>
           <Text key="presets-glyph" size="footnote" color={HUES.iris}>✧</Text>
-          <Text key="presets-label" size="footnote" weight="semibold" color={HUES.iris}>场景预设</Text>
+          <Text key="presets-label" size="footnote" weight="semibold" color={HUES.iris}>{tr('场景预设')}</Text>
         </Box>
         <Box key="presets-cards" flexDirection="row" flexWrap="wrap" gap={1}>
           {(Object.keys(SCENE_PRESETS) as PresetId[]).map(id => {
@@ -757,13 +761,13 @@ async function drawSettings($: EngineInterface, e: PaneInput) {
                 padding="sm"
               >
                 <Box key={`preset-${id}-top`} flexDirection="row" alignItems="center" gap="xs">
-                  {pic(`preset-${id}-gem`, gemSvg(`facet-gem-${id}`, HUES[hue], to), PRESET_LABELS[id], 22, 22)}
+                  {pic(`preset-${id}-gem`, gemSvg(`facet-gem-${id}`, HUES[hue], to), tr(PRESET_LABELS[id]), 22, 22)}
                   <Button key={`preset-${id}`} variant={on ? 'primary' : 'secondary'} onPress={() => applyPatch($, SCENE_PRESETS[id], current)}>
-                    {PRESET_LABELS[id]}
+                    {tr(PRESET_LABELS[id])}
                   </Button>
                 </Box>
                 <Text key={`preset-${id}-hint`} size="caption" {...(on ? { color: HUES[hue] } : { dimColor: true })}>
-                  {PRESET_HINTS[id]}
+                  {tr(PRESET_HINTS[id])}
                 </Text>
               </Box>
             )
@@ -783,7 +787,7 @@ async function drawSettings($: EngineInterface, e: PaneInput) {
       >
         {SETTINGS_TABS.map(t => (
           <Button key={`tab-${t.id}`} variant={t.id === tab ? 'primary' : 'secondary'} {...(t.id === tab ? {} : { plain: true })} onPress={() => pickTab(t.id)}>
-            {`${TAB_MARKS[t.id].glyph} ${t.title}`}
+            {`${TAB_MARKS[t.id].glyph} ${tr(t.title)}`}
           </Button>
         ))}
       </Box>
@@ -791,23 +795,23 @@ async function drawSettings($: EngineInterface, e: PaneInput) {
       {shownTab.id === 'about'
         ? group(
           'set-about',
-          '关于',
+          tr('关于'),
           'slate',
           'ⓘ',
           ABOUT_LINES.map((line, i) => (
             <Text key={`about-${i}`} size={i === 0 ? 'body' : 'caption'} dimColor={i !== 0}>
-              {line}
+              {tr(line)}
             </Text>
           )),
         )
-        : groups.map(g => group(`set-${shownTab.id}-${g.title}`, g.title, g.hue, g.glyph, g.keys.map(row)))}
+        : groups.map(g => group(`set-${shownTab.id}-${g.title}`, tr(g.title), g.hue, g.glyph, g.keys.map(row)))}
 
       {/* Prism's config footer: export and import, under every tab. */}
-      {group('set-config', '备份与导入', 'green', '⇅', [
+      {group('set-config', tr('备份与导入'), 'green', '⇅', [
         <Box key="config-row" flexDirection="row" flexWrap="wrap" justifyContent="space-between" alignItems="center" gap={1}>
           <Box key="config-text" flexDirection="column" flexGrow={1} flexShrink={1} minWidth={16}>
             <Text key="config-hint" size="caption" dimColor>
-              复制成 JSON 备份或分享；粘贴 Facet 或 Prism 导出的配置导入，认不出的字段会跳过。
+              {tr('复制成 JSON 备份或分享；粘贴 Facet 或 Prism 导出的配置导入，认不出的字段会跳过。')}
             </Text>
           </Box>
           <Button
@@ -822,17 +826,17 @@ async function drawSettings($: EngineInterface, e: PaneInput) {
                   activity: (l.activity ?? 0) + 1,
                 })).catch(() => undefined)
               }
-              $.ui.toast(copied.isCopied ? '已复制 Facet 配置' : `复制失败：${copied.reason}`)
+              $.ui.toast(copied.isCopied ? tr('已复制 Facet 配置') : tr('复制失败：{reason}', { reason: copied.reason }))
             }}
           >
-            复制配置
+            {tr('复制配置')}
           </Button>
         </Box>,
         <Input
           key="config-import"
-          label="导入配置"
-          placeholder="粘贴配置 JSON，回车导入"
-          submitLabel="导入"
+          label={tr('导入配置')}
+          placeholder={tr('粘贴配置 JSON，回车导入')}
+          submitLabel={tr('导入')}
           onSubmit={text => importConfig($, text, current)}
         />,
       ])}

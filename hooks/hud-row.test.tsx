@@ -6,11 +6,17 @@
 // Modified 2026-12-05: speed and tokens only, compact, on the footer's own row.
 // Modified 2026-12-05: the line padded to center the figures under the message box.
 // Modified 2026-12-06: middle dots lead the two groups.
+// Modified 2026-12-06: these tests read Facet's text in Simplified Chinese, whatever the machine's locale.
 // @ts-nocheck: the test stubs answer only the fields the mod reads.
 import { expect, test } from 'claude-code/testing'
 
 import { CLOCK_SVG, DATABASE_SVG, GAUGE_SVG } from './hud-row-icons.js'
 import { cellsOf, centeredLine, GROUP_GAP, statusLine } from './hud-row'
+
+// Facet's text in Simplified Chinese here, whatever the machine's locale.
+globalThis.__FACET_LOCALE__ = 'zh-CN'
+// The mod itself runs apart from this file: its language comes from its settings page.
+const ZH = { options: { lang: 'zh-cn' } } as const
 
 const MODE = {
   plugin: 'facet',
@@ -52,7 +58,7 @@ function catchStatus(on) {
   return lines
 }
 
-test('the footer line holds speed and tokens, compact, with no context or quota', async ($, on) => {
+test('the footer line holds speed and tokens, compact, with no context or quota', ZH, async ($, on) => {
   seed(on, { telemetry: FIGURES })
   const lines = catchStatus(on)
   const ui = await $.ui.mount(MODE)
@@ -63,11 +69,11 @@ test('the footer line holds speed and tokens, compact, with no context or quota'
   await ui.unmount()
 })
 
-test('before any figures the line keeps only what it has', () => {
+test('before any figures the line keeps only what it has', ZH, () => {
   expect(statusLine({ ...FIGURES, tps: null, ttft: null, inputTotal: 0 })).toBe(`· 6轮 636步${GROUP_GAP}· 55.4M`)
 })
 
-test('the mode strip is the engine’s, its labels kept', async ($, on) => {
+test('the mode strip is the engine’s, its labels kept', ZH, async ($, on) => {
   seed(on, { telemetry: FIGURES })
   catchStatus(on)
   on('ui.render', ($, e) => {
@@ -82,7 +88,7 @@ test('the mode strip is the engine’s, its labels kept', async ($, on) => {
   await ui.unmount()
 })
 
-test('/facet hud off clears the status line and leaves the engine strip alone', async ($, on) => {
+test('/facet hud off clears the status line and leaves the engine strip alone', ZH, async ($, on) => {
   seed(on, { telemetry: FIGURES, parts: { hud: false, pets: true, spinner: true, pet: 'prism' } })
   const lines = catchStatus(on)
   on('ui.render', ($, e) => {
@@ -97,7 +103,7 @@ test('/facet hud off clears the status line and leaves the engine strip alone', 
   await ui.unmount()
 })
 
-test('the hint line under the footer stays the engine’s', async ($, on) => {
+test('the hint line under the footer stays the engine’s', ZH, async ($, on) => {
   seed(on, { telemetry: FIGURES })
   catchStatus(on)
   on('ui.render', { component: 'PromptHint' }, ($, e) => $.ui.resolve(e).Text({ children: 'engine hint' }))
@@ -107,7 +113,7 @@ test('the hint line under the footer stays the engine’s', async ($, on) => {
   await ui.unmount()
 })
 
-test('the terminal footer stays the engine’s', async ($, on) => {
+test('the terminal footer stays the engine’s', ZH, async ($, on) => {
   seed(on, { telemetry: FIGURES })
   const lines = catchStatus(on)
   on('ui.render', ($, e) => $.ui.resolve(e).Text({ children: 'engine' }))
@@ -117,7 +123,7 @@ test('the terminal footer stays the engine’s', async ($, on) => {
   await ui.unmount()
 })
 
-test('the icon files stay pure vector', () => {
+test('the icon files stay pure vector', ZH, () => {
   for (const svg of [GAUGE_SVG, DATABASE_SVG, CLOCK_SVG]) {
     expect(svg.startsWith('<svg')).toBe(true)
     expect(svg).not.toContain('href')
@@ -127,7 +133,7 @@ test('the icon files stay pure vector', () => {
 
 const LINE = `· 7轮 21步 · 104 tok/s · 首字 2.3s${GROUP_GAP}· 6.9M · 命中 100%`
 
-test('under a wide message box the figures are centered and the tag pushed left; the line still fits', () => {
+test('under a wide message box the figures are centered and the tag pushed left; the line still fits', ZH, () => {
   const padded = centeredLine(LINE, 107)
   // A faint dot holds each end, as Desktop trims a status line's outer spaces.
   const before = padded.match(/^·( *)/)[1].length
@@ -144,12 +150,12 @@ test('under a wide message box the figures are centered and the tag pushed left;
   expect(padded).not.toMatch(/[​-‏⁠-⁯⠀ㅤ]/)
 })
 
-test('where the footer has no room to spare, or no width is told, the line is left as it is', () => {
+test('where the footer has no room to spare, or no width is told, the line is left as it is', ZH, () => {
   expect(centeredLine(LINE, 60)).toBe(LINE)
   expect(centeredLine(LINE, undefined)).toBe(LINE)
 })
 
-test('the footer pins the centered line for the width it is drawn at', async ($, on) => {
+test('the footer pins the centered line for the width it is drawn at', ZH, async ($, on) => {
   seed(on, { telemetry: FIGURES })
   const lines = catchStatus(on)
   const ui = await $.ui.mount({ ...MODE, viewport: { columns: 107, rows: 50 } })

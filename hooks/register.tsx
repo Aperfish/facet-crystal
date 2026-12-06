@@ -67,6 +67,7 @@
 // Modified 2026-12-06: only posted stage cues reach the session; theater clips stay on the surface.
 // Modified 2026-12-06: shown as Facet crystal (the plugin id and /facet stay).
 // Modified 2026-12-06: the companions doze after 3 minutes idle (2 in the quiet hours), not 45 s (30 s).
+// Modified 2026-12-06: text in the language chosen with /facet lang (hooks/i18n.js); the settings page's until the store holds one.
 //
 // This program is free software: you can redistribute it and/or modify it under
 // the terms of the GNU General Public License as published by the Free Software
@@ -87,6 +88,7 @@ import { BACKDROP_PLUGINS, dressBackdrop, replayArgs, sceneOf } from './coexist.
 import { BUBBLE_STYLES, DEFAULT_BUBBLE, facetStyle } from './facets.js'
 import type { BubbleStyle } from './facets.js'
 import { SETTINGS_PANE, SETTINGS_TITLE, USAGE_PANE, USAGE_TITLE } from './panes-ids.js'
+import { LANG_NAMES, setLang, tr } from './i18n.js'
 import { crystalFor, finishKind, PULSE_KINDS, RIM_TONES, RIPPLE_MODES, shaderValues } from './backdrop.js'
 import { isBackgroundWaitTool } from './status-ring.js'
 import type { Pulse, RimTone, RippleMode } from './backdrop.js'
@@ -121,6 +123,14 @@ const STORE_RIPPLE = 'ripple'
 const STORE_WALL_SVG = 'wallSvg'
 const STORE_WALL = 'wall'
 const STORE_FPS = 'fps'
+/** The language Facet's text is drawn in (settings-schema `lang`). */
+const STORE_LANG = 'lang'
+/** The settings page's language as this load read it: the choice while the store holds none. */
+let pageLang: unknown
+/** The language chosen: the store's, else the settings page's. */
+async function chosenLang($: EngineInterface): Promise<unknown> {
+  return (await $.store.get(STORE_LANG).catch(() => undefined)) ?? pageLang
+}
 /** The look apply() last set, with what the backdrop reads, for the next session's first moment. */
 const STORE_LOOK_CACHE = 'lookCache'
 /** True after the first fill succeeds, or 'partial' while refused rows still need a retry. */
@@ -567,6 +577,7 @@ async function applyCached($: EngineInterface, cached: unknown): Promise<LookCac
 }
 
 async function apply($: EngineInterface, restoreCache = false): Promise<string> {
+  setLang(await chosenLang($))
   const cacheRead = $.store.get(STORE_LOOK_CACHE).catch(() => undefined)
   // Another mod's backdrop stands: Facet dresses it and sets no theme of its own over it.
   const outside = await read($, externalBackdrop)
@@ -656,9 +667,9 @@ async function apply($: EngineInterface, restoreCache = false): Promise<string> 
     $.ui.invalidate('ui.render')
   }
 
-  const over = dressing && outside !== null ? ` · over ${outside.plugin}: ${outside.scene}` : ''
+  const over = dressing && outside !== null ? tr(' · over {plugin}: {scene}', { plugin: outside.plugin, scene: outside.scene }) : ''
 
-  return `${LOOKS[name].label}${motion ? ` · motion ${level} · glass ${glass}% · blur ${blur}` : ' (still)'}${sound ? ' · chimes' : ''}${over}`
+  return `${LOOKS[name].label}${motion ? tr(' · motion {level} · glass {glass}% · blur {blur}', { level, glass, blur }) : tr(' (still)')}${sound ? tr(' · chimes') : ''}${over}`
 }
 
 /** The wallpaper scene for a Backdrop name, composed once per wallpaper, settings and palette. */
@@ -684,17 +695,15 @@ function unquote(text: string): string {
 async function wallpaperCommand($: EngineInterface, rest: string): Promise<string> {
   const [word = '', value = ''] = rest.toLowerCase().split(/\s+/)
   const tool = `${$.plugin.root}/tools/vectorize_wallpaper.py`
-  const how =
-    `A wallpaper is a vector SVG made from your picture: python -I "${tool}" "<picture>" "<out.svg>", ` +
-    'then /facet wallpaper "<out.svg>".'
+  const how = tr('A wallpaper is a vector SVG made from your picture: python -I "{tool}" "<picture>" "<out.svg>", then /facet wallpaper "<out.svg>".', { tool })
 
   if (rest === '') {
-    return `Usage: /facet wallpaper <file.svg>|off|opacity|blur|dim|scrim <n>. ${how}`
+    return `${tr('Usage: {syntax}', { syntax: '/facet wallpaper <file.svg>|off|opacity|blur|dim|scrim <n>' })} ${how}`
   }
   if (word === 'off') {
     await $.store.delete(STORE_WALL_SVG)
 
-    return `Facet: ${await apply($)} · wallpaper off`
+    return tr('Facet: {status} · {what} {value}', { status: await apply($), what: tr('wallpaper'), value: tr('off') })
   }
   if (Object.hasOwn(WALL_RANGES, word)) {
     const n = settingFromCommand(word, value)
@@ -703,30 +712,30 @@ async function wallpaperCommand($: EngineInterface, rest: string): Promise<strin
       const unit = word === 'blur' ? 'px' : '%'
       const scale = word === 'blur' ? 1 : 100
 
-      return `Usage: /facet wallpaper ${word} <${r.min * scale}-${r.max * scale}> (${unit}).`
+      return tr('Usage: {syntax}', { syntax: `/facet wallpaper ${word} <${r.min * scale}-${r.max * scale}> (${unit})` })
     }
     const kept = await $.store.get(STORE_WALL)
     const next = wallSettings({ ...(typeof kept === 'object' && kept !== null ? (kept as Partial<WallSettings>) : {}), [word]: n })
     await $.store.set(STORE_WALL, next)
 
-    return `Facet: ${await apply($)} · wallpaper ${word} ${value}`
+    return tr('Facet: {status} · {what} {value}', { status: await apply($), what: tr('wallpaper'), value: `${word} ${value}` })
   }
   const path = unquote(rest)
   if (!/\.svg$/i.test(path)) {
-    return `Facet takes a vector SVG, not a picture. ${how}`
+    return tr('Facet takes a vector SVG, not a picture. {how}', { how })
   }
   let text: string
   try {
     text = String(await $.fs.read(path))
   } catch (error) {
-    return `Facet could not read ${path}: ${String(error)}`
+    return tr('Facet could not read {path}: {error}', { path, error: String(error) })
   }
   if (text.length > WALL_SOURCE_LIMIT || parseWallpaper(text) === undefined) {
-    return `Facet can't use ${path} as a wallpaper: it must be the vectorizer's SVG, under ${WALL_SOURCE_LIMIT} characters. ${how}`
+    return tr("Facet can't use {path} as a wallpaper: it must be the vectorizer's SVG, under {limit} characters. {how}", { path, limit: WALL_SOURCE_LIMIT, how })
   }
   await $.store.set(STORE_WALL_SVG, text)
 
-  return `Facet: ${await apply($)} · wallpaper on`
+  return tr('Facet: {status} · {what} {value}', { status: await apply($), what: tr('wallpaper'), value: tr('on') })
 }
 
 // ── The plugin's own settings page (userConfig) ──────────────────────────────
@@ -889,6 +898,7 @@ export async function facetCommand($: EngineInterface, args: string): Promise<{ 
  */
 export async function runFacetCommand($: EngineInterface, args: string): Promise<{ text: string }> {
   const [first = '', second = '', third = ''] = args.trim().toLowerCase().split(/\s+/)
+  setLang(await chosenLang($))
 
   if (first === '' || first === 'help') {
     const current = await $.store.get(STORE_LOOK)
@@ -896,7 +906,7 @@ export async function runFacetCommand($: EngineInterface, args: string): Promise
       .map(([key, look]) => `  ${key === current ? '●' : '○'} ${key} — ${look.label}`)
       .join('\n')
 
-    return { text: `Facet looks:\n${list}\n\n/facet <look> · /facet usage | settings | about · /facet motion off|subtle|standard|ultra · /facet fps 30|60 · /facet hud|pets|spinner|fold|toolrows|menu|sound on|off · /facet pets duo|shard · /facet glass <10-90> · /facet blur <0-64> · /facet rim default|warm|cobalt|iris|amber|mono · /facet aura <0-100> · /facet accent follow|cobalt|iris|amber|mono · /facet corner sharp|balanced|soft · /facet bubble classic|prism|aura · /facet ripple off|home|on · /facet wallpaper <file.svg>|off · /facet sound tool on|off` }
+    return { text: `${tr('Facet looks:')}\n${list}\n\n/facet <look> · /facet lang auto|zh-cn|zh-tw|ja|en · /facet usage | settings | about · /facet motion off|subtle|standard|ultra · /facet fps 30|60 · /facet hud|pets|spinner|fold|toolrows|menu|sound on|off · /facet pets duo|shard · /facet glass <10-90> · /facet blur <0-64> · /facet rim default|warm|cobalt|iris|amber|mono · /facet aura <0-100> · /facet accent follow|cobalt|iris|amber|mono · /facet corner sharp|balanced|soft · /facet bubble classic|prism|aura · /facet ripple off|home|on · /facet wallpaper <file.svg>|off · /facet sound tool on|off` }
   }
   if (first === 'usage') {
     const now = await clockNow($)
@@ -905,45 +915,58 @@ export async function runFacetCommand($: EngineInterface, args: string): Promise
       cat: cueActor(l.cat, 'gaze', false, now),
       activity: bumpActivity(l),
     }))
-    await $.ui.open({ id: USAGE_PANE, title: USAGE_TITLE })
-    return { text: 'Facet: opened usage pane.' }
+    await $.ui.open({ id: USAGE_PANE, title: tr(USAGE_TITLE) })
+    return { text: tr('Facet: opened usage pane.') }
   }
   if (first === 'settings') {
-    await $.ui.open({ id: SETTINGS_PANE, title: SETTINGS_TITLE })
-    return { text: 'Facet: opened settings pane.' }
+    await $.ui.open({ id: SETTINGS_PANE, title: tr(SETTINGS_TITLE) })
+    return { text: tr('Facet: opened settings pane.') }
   }
   if (first === 'about') {
-    return { text: ABOUT }
+    return { text: tr(ABOUT) }
+  }
+  if (first === 'lang' || first === 'language') {
+    const checked = sanitize('lang', second)
+
+    if (second === '' || !checked.valid) {
+      return { text: tr('Usage: {syntax}', { syntax: '/facet lang auto|zh-cn|zh-tw|ja|en' }) }
+    }
+    await $.store.set(STORE_LANG, checked.value)
+    const shown = setLang(checked.value)
+    $.ui.invalidate('ui.render')
+    const name = checked.value === 'auto' ? `${tr('自动')} · ${LANG_NAMES[shown]}` : LANG_NAMES[shown]
+
+    return { text: tr('Facet: language set to {name}', { name }) }
   }
   if (first === 'motion') {
     const checked = sanitize('motion', second)
 
     if (second === '' || !checked.valid) {
-      return { text: 'Usage: /facet motion off|subtle|standard|ultra (on is ultra)' }
+      return { text: tr('Usage: {syntax}', { syntax: tr('/facet motion off|subtle|standard|ultra (on is ultra)') }) }
     }
     await $.store.set(STORE_MOTION, checked.value)
 
-    return { text: `Facet: ${await apply($)}` }
+    return { text: tr('Facet: {status}', { status: await apply($) }) }
   }
   if (first === 'fps') {
     const checked = sanitize('fps', second)
 
     if (second === '' || !checked.valid) {
-      return { text: 'Usage: /facet fps 30|60' }
+      return { text: tr('Usage: {syntax}', { syntax: '/facet fps 30|60' }) }
     }
     await $.store.set(STORE_FPS, checked.value)
     await apply($)
     $.ui.invalidate('ui.render')
 
-    return { text: `Facet: backdrop at up to ${checked.value} fps` }
+    return { text: tr('Facet: backdrop at up to {fps} fps', { fps: checked.value }) }
   }
   if (first === 'menu') {
     if (second !== 'on' && second !== 'off') {
-      return { text: 'Usage: /facet menu on|off' }
+      return { text: tr('Usage: {syntax}', { syntax: '/facet menu on|off' }) }
     }
     await $.store.set(STORE_MENU, second === 'on')
 
-    return { text: `Facet: right-click entries ${second}` }
+    return { text: tr('Facet: {what} {value}', { what: tr('right-click entries'), value: tr(second) }) }
   }
   if (first === 'pets' && (second === 'duo' || second === 'shard' || second === 'prism' || second === 'clawd')) {
     const pet = resolvePetMode(second)
@@ -951,117 +974,117 @@ export async function runFacetCommand($: EngineInterface, args: string): Promise
     await $.store.set(STORE_PARTS, shown)
     await update($, parts, () => shown)
 
-    return { text: `Facet: pets ${pet}` }
+    return { text: tr('Facet: {what} {value}', { what: tr('pets'), value: pet }) }
   }
   if (first === 'hud' || first === 'pets' || first === 'spinner' || first === 'fold' || first === 'toolrows') {
     if (second !== 'on' && second !== 'off') {
-      return { text: `Usage: /facet ${first} on|off` }
+      return { text: tr('Usage: {syntax}', { syntax: `/facet ${first} on|off` }) }
     }
     const shown: Parts = { ...DEFAULT_PARTS, ...(await read($, parts)), [first]: second === 'on' }
     await $.store.set(STORE_PARTS, shown)
     await update($, parts, () => shown)
 
-    return { text: `Facet: ${first} ${second}` }
+    return { text: tr('Facet: {what} {value}', { what: tr(first), value: tr(second) }) }
   }
   if (first === 'sound' && second === 'tool') {
     if (third !== 'on' && third !== 'off') {
-      return { text: 'Usage: /facet sound tool on|off — a very soft tick as a tool starts, with the chimes on.' }
+      return { text: tr('Usage: {syntax}', { syntax: tr('/facet sound tool on|off — a very soft tick as a tool starts, with the chimes on.') }) }
     }
     await $.store.set(STORE_SOUND_TOOL, third === 'on')
 
-    return { text: `Facet: ${await apply($)} · tool cue ${third}` }
+    return { text: tr('Facet: {status} · {what} {value}', { status: await apply($), what: tr('tool cue'), value: tr(third) }) }
   }
   if (first === 'accent') {
     if (!isAccent(second)) {
-      return { text: `Usage: /facet accent <${Object.keys(ACCENT_TONES).join('|')}> — the accent colour of the whole look (follow keeps the look's own).` }
+      return { text: tr('Usage: {syntax}', { syntax: tr("/facet accent <{list}> — the accent colour of the whole look (follow keeps the look's own).", { list: Object.keys(ACCENT_TONES).join('|') }) }) }
     }
     await $.store.set(STORE_ACCENT, second)
 
-    return { text: `Facet: ${await apply($)} · accent ${second}` }
+    return { text: tr('Facet: {status} · {what} {value}', { status: await apply($), what: tr('accent'), value: second }) }
   }
   if (first === 'ripple') {
     if (!isRipple(second)) {
-      return { text: `Usage: /facet ripple <${RIPPLE_MODES.join('|')}> — where a press ripples the backdrop: nowhere, on an empty conversation (Prism's default), or everywhere.` }
+      return { text: tr('Usage: {syntax}', { syntax: tr("/facet ripple <{list}> — where a press ripples the backdrop: nowhere, on an empty conversation (Prism's default), or everywhere.", { list: RIPPLE_MODES.join('|') }) }) }
     }
     await $.store.set(STORE_RIPPLE, second)
 
-    return { text: `Facet: ${await apply($)} · ripple ${second}` }
+    return { text: tr('Facet: {status} · {what} {value}', { status: await apply($), what: tr('ripple'), value: second }) }
   }
   if (first === 'wallpaper') {
     return { text: await wallpaperCommand($, args.trim().slice('wallpaper'.length).trim()) }
   }
   if (first === 'bubble') {
     if (!isBubble(second)) {
-      return { text: `Usage: /facet bubble <${BUBBLE_STYLES.join('|')}> — your message bubbles: classic smoked glass, a prism edge, or an accent aura.` }
+      return { text: tr('Usage: {syntax}', { syntax: tr('/facet bubble <{list}> — your message bubbles: classic smoked glass, a prism edge, or an accent aura.', { list: BUBBLE_STYLES.join('|') }) }) }
     }
     await $.store.set(STORE_BUBBLE, second)
 
-    return { text: `Facet: ${await apply($)} · bubble ${second}` }
+    return { text: tr('Facet: {status} · {what} {value}', { status: await apply($), what: tr('bubble'), value: second }) }
   }
   if (first === 'corner') {
     if (!isCorner(second)) {
-      return { text: `Usage: /facet corner <${Object.keys(CORNER_PRESETS).join('|')}> — how round your message bubbles and the tool rows are.` }
+      return { text: tr('Usage: {syntax}', { syntax: tr('/facet corner <{list}> — how round your message bubbles and the tool rows are.', { list: Object.keys(CORNER_PRESETS).join('|') }) }) }
     }
     await $.store.set(STORE_CORNER, second)
 
-    return { text: `Facet: ${await apply($)} · corner ${second}` }
+    return { text: tr('Facet: {status} · {what} {value}', { status: await apply($), what: tr('corner'), value: second }) }
   }
   if (first === 'sound') {
     if (second !== 'on' && second !== 'off') {
-      return { text: 'Usage: /facet sound on|off — quiet crystal chimes; the app plays them once its speaker is on.' }
+      return { text: tr('Usage: {syntax}', { syntax: tr('/facet sound on|off — quiet crystal chimes; the app plays them once its speaker is on.') }) }
     }
     await $.store.set(STORE_SOUND, second === 'on')
 
-    return { text: `Facet: ${await apply($)}` }
+    return { text: tr('Facet: {status}', { status: await apply($) }) }
   }
   if (first === 'glass') {
     const percent = Number(second.replace('%', ''))
 
     if (second === '' || !Number.isInteger(percent) || percent < GLASS_MIN || percent > GLASS_MAX) {
       return {
-        text: `Usage: /facet glass <${GLASS_MIN}-${GLASS_MAX}> — how opaque the sidebar and panels are over the glow (default ${DEFAULT_GLASS}; lower shows more glow).`,
+        text: tr('Usage: {syntax}', { syntax: tr('/facet glass <{min}-{max}> — how opaque the sidebar and panels are over the glow (default {default}; lower shows more glow).', { min: GLASS_MIN, max: GLASS_MAX, default: DEFAULT_GLASS }) }),
       }
     }
     await $.store.set(STORE_GLASS, percent)
 
-    return { text: `Facet: ${await apply($)}` }
+    return { text: tr('Facet: {status}', { status: await apply($) }) }
   }
   if (first === 'blur') {
     const points = Number(second)
 
     if (second === '' || !Number.isInteger(points) || points < BLUR_MIN || points > BLUR_MAX) {
       return {
-        text: `Usage: /facet blur <${BLUR_MIN}-${BLUR_MAX}> — how far the glow blurs behind the sidebar and panels, in points (default ${DEFAULT_BLUR}).`,
+        text: tr('Usage: {syntax}', { syntax: tr('/facet blur <{min}-{max}> — how far the glow blurs behind the sidebar and panels, in points (default {default}).', { min: BLUR_MIN, max: BLUR_MAX, default: DEFAULT_BLUR }) }),
       }
     }
     await $.store.set(STORE_BLUR, points)
 
-    return { text: `Facet: ${await apply($)}` }
+    return { text: tr('Facet: {status}', { status: await apply($) }) }
   }
   if (first === 'rim') {
     if (!isRimTone(second)) {
-      return { text: `Usage: /facet rim <${RIM_TONES.join('|')}> — the colour of the light round the message box.` }
+      return { text: tr('Usage: {syntax}', { syntax: tr('/facet rim <{list}> — the colour of the light round the message box.', { list: RIM_TONES.join('|') }) }) }
     }
     await $.store.set(STORE_RIM, second)
 
-    return { text: `Facet: ${await apply($)} · rim ${second}` }
+    return { text: tr('Facet: {status} · {what} {value}', { status: await apply($), what: tr('rim'), value: second }) }
   }
   if (first === 'aura') {
     const percent = Number(second.replace('%', ''))
 
     if (second === '' || !Number.isInteger(percent) || percent < 0 || percent > 100) {
-      return { text: `Usage: /facet aura <0-100> — how strong the backdrop glow is (default ${DEFAULT_AURA}; 0 leaves the page plain).` }
+      return { text: tr('Usage: {syntax}', { syntax: tr('/facet aura <0-100> — how strong the backdrop glow is (default {default}; 0 leaves the page plain).', { default: DEFAULT_AURA }) }) }
     }
     await $.store.set(STORE_AURA, percent)
 
-    return { text: `Facet: ${await apply($)} · aura ${percent}%` }
+    return { text: tr('Facet: {status} · {what} {value}', { status: await apply($), what: tr('aura'), value: `${percent}%` }) }
   }
   if (!isLook(first)) {
-    return { text: `Unknown look "${first}". Try: ${Object.keys(LOOKS).join(', ')}` }
+    return { text: tr('Unknown look "{name}". Try: {list}', { name: first, list: Object.keys(LOOKS).join(', ') }) }
   }
   await $.store.set(STORE_LOOK, first)
 
-  return { text: `Facet: ${await apply($)}` }
+  return { text: tr('Facet: {status}', { status: await apply($) }) }
 }
 
 let bgToolCalls = 0
@@ -1079,6 +1102,9 @@ async function syncWaitingBg($: EngineInterface): Promise<void> {
 }
 
 export const register: Register = (on, options) => {
+  // The first frame is drawn in the settings page's language; apply() reads the store's after.
+  pageLang = options.lang
+  setLang(pageLang)
   // Parts kept in files of their own: the stats row under the message box, the transcript.
   registerHudRow(on, options)
   registerTranscript(on, options)
@@ -1144,7 +1170,7 @@ export const register: Register = (on, options) => {
     await apply($, true)
     await $.command.register({
       name: 'facet',
-      description: `Facet theme (Obsidian Prism port): obsidian | warm | obsidian-dark | daylight-crystal | warm-charcoal | warm-alabaster | motion off|subtle|standard|ultra | fps 30|60 | hud|pets|spinner|fold|toolrows|menu|sound on|off | pets duo|shard | glass <10-90> | blur <0-64> | rim <tone> | aura <0-100> | accent <tone> | corner sharp|balanced|soft | bubble classic|prism|aura | ripple off|home|on | wallpaper <file.svg>|off | sound tool on|off | about`,
+      description: `Facet theme (Obsidian Prism port): obsidian | warm | obsidian-dark | daylight-crystal | warm-charcoal | warm-alabaster | motion off|subtle|standard|ultra | fps 30|60 | hud|pets|spinner|fold|toolrows|menu|sound on|off | pets duo|shard | glass <10-90> | blur <0-64> | rim <tone> | aura <0-100> | accent <tone> | corner sharp|balanced|soft | bubble classic|prism|aura | ripple off|home|on | wallpaper <file.svg>|off | sound tool on|off | lang auto|zh-cn|zh-tw|ja|en | about`,
     })
     // The plugin's settings page: filled from the store the first time, read in after that.
     if (await syncSettingsPage($).catch(() => false)) await apply($)
@@ -1619,14 +1645,14 @@ export const register: Register = (on, options) => {
     }
     const { Box, Button, Text } = $.ui.resolve(e)
     const quoted = selected.length > 4000 ? `${selected.slice(0, 4000)}…` : selected
-    const ask = () => $.prompt.fill({ text: `/btw 关于这段：\n${quoted.replace(/^/gm, '> ')}\n\n`, mode: 'replace' })
+    const ask = () => $.prompt.fill({ text: tr('/btw 关于这段：\n{quote}\n\n', { quote: quoted.replace(/^/gm, '> ') }), mode: 'replace' })
     const others = await next(e)
 
     return (
       <Box flexDirection="column">
         <Button key="facet-btw" onPress={ask}>
-          /btw 追问选中内容
-          <Text dimColor>不打断当前任务，侧问一句</Text>
+          {tr('/btw 追问选中内容')}
+          <Text dimColor>{tr('不打断当前任务，侧问一句')}</Text>
         </Button>
         {others}
       </Box>

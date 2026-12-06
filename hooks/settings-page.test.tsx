@@ -2,12 +2,18 @@
 // Facet — a Claude Code desktop port of Obsidian Prism (https://github.com/RMvdesi/obsidian-prism)
 // Copyright (C) 2026 RMvdesi
 // Modified 2026-12-05: new file, tests for the plugin's own settings page (userConfig, Desktop
+// Modified 2026-12-06: these tests read Facet's text in Simplified Chinese, whatever the machine's locale.
 // Settings → Plugins → Facet → Settings) kept in step with the store.
 // @ts-nocheck: the test stubs answer only the fields the mod reads.
 
 import { expect, test } from 'claude-code/testing'
 
 import { CONFIG_KEYS, pageSettings, SETTINGS_SCHEMA, userConfigFields } from './settings-schema.js'
+
+// Facet's text in Simplified Chinese here, whatever the machine's locale.
+globalThis.__FACET_LOCALE__ = 'zh-CN'
+// The mod itself runs apart from this file: its language comes from its settings page.
+const ZH = { options: { lang: 'zh-cn' } } as const
 
 const START = { cwd: 'C:/work', surface: 'desktop', isInteractive: true }
 const PARTS = { hud: true, pets: true, spinner: true, fold: true, toolrows: true, pet: 'duo' }
@@ -86,7 +92,7 @@ function engine(on, { stored = {}, pageValues = {}, deny = [], failStoreWrite = 
 
 // ── The fields ─────────────────────────────────────────────────────────────
 
-test('every page field is a setting, typed and defaulted from the table', () => {
+test('every page field is a setting, typed and defaulted from the table', ZH, () => {
   const fields = userConfigFields()
 
   expect(Object.keys(fields)).toEqual([...CONFIG_KEYS])
@@ -101,7 +107,7 @@ test('every page field is a setting, typed and defaulted from the table', () => 
   expect(fields.look.description).not.toContain('obsidian-dark')
 })
 
-test('the page values are read through the table; a value out of range is left out', () => {
+test('the page values are read through the table; a value out of range is left out', ZH, () => {
   expect(pageSettings({ accent: 'iris', glass: 999, pets: false, motion: 'on', nope: 1 })).toEqual({ accent: 'iris', pets: false, motion: 'ultra' })
   // A page saved before motion had levels still holds a boolean.
   expect(pageSettings({ motion: false })).toEqual({ motion: 'off' })
@@ -110,7 +116,7 @@ test('the page values are read through the table; a value out of range is left o
 
 // ── session.start ──────────────────────────────────────────────────────────
 
-test('the first time, the page is filled from the store and marked done', async ($, on) => {
+test('the first time, the page is filled from the store and marked done', ZH, async ($, on) => {
   const { box, sets } = engine(on, { stored: { accent: 'amber', glass: 60, parts: { ...PARTS, pets: false } } })
 
   await $.session.start(START)
@@ -121,7 +127,7 @@ test('the first time, the page is filled from the store and marked done', async 
   expect(box.get('parts')).toMatchObject({ pets: false })
 })
 
-test('a refused write marks the first fill partial, so it is tried again next session', async ($, on) => {
+test('a refused write marks the first fill partial, so it is tried again next session', ZH, async ($, on) => {
   const { box, sets } = engine(on, { stored: { accent: 'amber', glass: 60 }, deny: ['accent'] })
 
   await $.session.start(START)
@@ -130,7 +136,7 @@ test('a refused write marks the first fill partial, so it is tried again next se
   expect(box.get('accent')).toBe('amber')
 })
 
-test('after that the page leads: what was saved there comes into the store', async ($, on) => {
+test('after that the page leads: what was saved there comes into the store', ZH, async ($, on) => {
   const { box, states, sets } = engine(on, {
     stored: { settingsPageSynced: true, accent: 'amber', glass: 60 },
     pageValues: { accent: 'iris', glass: 999, pets: false, look: 'warm' },
@@ -147,7 +153,7 @@ test('after that the page leads: what was saved there comes into the store', asy
   expect(sets).toEqual([])
 })
 
-test('a build with no settings page leaves everything as it was', async ($, on) => {
+test('a build with no settings page leaves everything as it was', ZH, async ($, on) => {
   const { box, sets } = engine(on, { stored: { accent: 'amber' }, rows: false })
 
   await $.session.start(START)
@@ -158,7 +164,7 @@ test('a build with no settings page leaves everything as it was', async ($, on) 
 
 // ── Changes made in a session ──────────────────────────────────────────────
 
-test('a typed /facet change is written back to the page', async ($, on) => {
+test('a typed /facet change is written back to the page', ZH, async ($, on) => {
   const { box, sets } = engine(on, { stored: { settingsPageSynced: true } })
 
   await $.command.run({ command: 'facet', args: 'accent iris' })
@@ -167,7 +173,7 @@ test('a typed /facet change is written back to the page', async ($, on) => {
   expect(sets).toEqual([['accent', 'iris'], ['fold', false]])
 })
 
-test('a command that changes no setting writes nothing', async ($, on) => {
+test('a command that changes no setting writes nothing', ZH, async ($, on) => {
   const { sets } = engine(on, { stored: { settingsPageSynced: true } })
 
   await $.command.run({ command: 'facet', args: 'about' })
@@ -175,7 +181,7 @@ test('a command that changes no setting writes nothing', async ($, on) => {
   expect(sets).toEqual([])
 })
 
-test('a pane preset writes the page once, after its last command', async ($, on) => {
+test('a pane preset writes the page once, after its last command', ZH, async ($, on) => {
   const { box, sets } = engine(on, { stored: { settingsPageSynced: true } })
   const ui = await $.ui.mount(PANE)
 
@@ -189,7 +195,7 @@ test('a pane preset writes the page once, after its last command', async ($, on)
 
 const SEND = { text: 'hello', attachments: [] }
 
-test('a value saved on the page mid-session takes effect when the next prompt is sent', async ($, on) => {
+test('a value saved on the page mid-session takes effect when the next prompt is sent', ZH, async ($, on) => {
   const { box, states, sets, pageNow } = engine(on, { stored: { settingsPageSynced: true } })
 
   await $.session.start(START)
@@ -202,7 +208,7 @@ test('a value saved on the page mid-session takes effect when the next prompt is
   expect(sets).toEqual([])
 })
 
-test('a /facet command after a page save keeps the page value instead of writing the old one back', async ($, on) => {
+test('a /facet command after a page save keeps the page value instead of writing the old one back', ZH, async ($, on) => {
   const { box, sets, pageNow } = engine(on, { stored: { settingsPageSynced: true } })
 
   await $.session.start(START)
@@ -214,7 +220,7 @@ test('a /facet command after a page save keeps the page value instead of writing
   expect(pageNow.accent).toBe('amber')
 })
 
-test('a write the page refused is not mistaken for a value saved there', async ($, on) => {
+test('a write the page refused is not mistaken for a value saved there', ZH, async ($, on) => {
   const { box, pageNow } = engine(on, { stored: { settingsPageSynced: true }, deny: ['accent'] })
 
   await $.session.start(START)
@@ -225,7 +231,7 @@ test('a write the page refused is not mistaken for a value saved there', async (
   expect(box.get('accent')).toBe('iris')
 })
 
-test('before the first fill nothing is pulled, so the page defaults never win', async ($, on) => {
+test('before the first fill nothing is pulled, so the page defaults never win', ZH, async ($, on) => {
   const { box } = engine(on, { stored: { accent: 'amber' }, pageValues: { glass: 70 }, deny: ['accent'] })
 
   await $.prompt.submit(SEND)
@@ -233,7 +239,7 @@ test('before the first fill nothing is pulled, so the page defaults never win', 
   expect(box.get('glass')).toBeUndefined()
 })
 
-test('opening the settings pane brings in a page save, and a press after another one still wins', async ($, on) => {
+test('opening the settings pane brings in a page save, and a press after another one still wins', ZH, async ($, on) => {
   const { box, sets, pageNow } = engine(on, { stored: { settingsPageSynced: true } })
 
   await $.session.start(START)
@@ -252,7 +258,7 @@ test('opening the settings pane brings in a page save, and a press after another
   await ui.unmount()
 })
 
-test('one denied settings row does not discard changes to other rows', async ($, on) => {
+test('one denied settings row does not discard changes to other rows', ZH, async ($, on) => {
   const { box, pageNow } = engine(on, { stored: { accent: 'amber', glass: 60 }, deny: ['accent'] })
   await $.session.start(START)
   pageNow.glass = 55
@@ -264,7 +270,7 @@ test('one denied settings row does not discard changes to other rows', async ($,
   })
 })
 
-test('a failed store write leaves the page edit available to retry', async ($, on) => {
+test('a failed store write leaves the page edit available to retry', ZH, async ($, on) => {
   let failGlassWrite = false
   const { box, pageNow } = engine(on, {
     stored: { glass: 60 },

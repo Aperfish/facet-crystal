@@ -11,6 +11,7 @@
 // Modified 2026-12-06: waits counted in frames of the 60 fps clock.
 // Modified 2026-12-06: the companions doze after 3 minutes idle (2 in the quiet hours), not 45 s (30 s).
 // Modified 2026-12-06: sizes read from the stage's own cell and row limits; tiles sit on whole
+// Modified 2026-12-06: these tests read Facet's text in Simplified Chinese, whatever the machine's locale.
 // CSS px, so a tile is where its pixel is to within half a px.
 // @ts-nocheck: the test stubs answer only the fields the mod reads.
 import { expect, test } from 'claude-code/testing'
@@ -22,6 +23,11 @@ import { PIXEL_CLIPS } from './clean-pixels.js'
 import { companionsSvg } from './companions.js'
 import { formatTokens, pillSegments, rimSvg } from './hud.js'
 import { SETTINGS_PANE, SETTINGS_TITLE, USAGE_PANE, USAGE_TITLE } from './panes-ids.js'
+
+// Facet's text in Simplified Chinese here, whatever the machine's locale.
+globalThis.__FACET_LOCALE__ = 'zh-CN'
+// The mod itself runs apart from this file: its language comes from its settings page.
+const ZH = { options: { lang: 'zh-cn' } } as const
 
 const BAND = {
   plugin: 'facet',
@@ -67,7 +73,7 @@ async function clickPet(ui, id) {
   await ui.advance(FRAME_MS)
 }
 
-test('AbovePrompt leaves no frosted pet card, and BesidePrompt floats Clawd left of the cat with zero flow width', async $ => {
+test('AbovePrompt leaves no frosted pet card, and BesidePrompt floats Clawd left of the cat with zero flow width', ZH, async $ => {
   const band = await $.ui.mount(BAND)
   expect(await band.find({ type: 'Client', key: STAGE })).toBeUndefined()
   expect(await band.find({ type: 'Svg' })).toBeUndefined()
@@ -87,7 +93,7 @@ test('AbovePrompt leaves no frosted pet card, and BesidePrompt floats Clawd left
   await ui.unmount()
 })
 
-test('while Clawd works the cat sleeps, and Clawd thinks', async ($, on) => {
+test('while Clawd works the cat sleeps, and Clawd thinks', ZH, async ($, on) => {
   turns(on)
   const working = { ...BESIDE, props: { ...BESIDE.props, isWorking: true } }
   await $.turn.start({ text: 'hi', turnId: 't1' })
@@ -99,7 +105,7 @@ test('while Clawd works the cat sleeps, and Clawd thinks', async ($, on) => {
   await ui.unmount()
 })
 
-test('Clawd writes during visible output without changing the streamed chunks', async ($, on) => {
+test('Clawd writes during visible output without changing the streamed chunks', ZH, async ($, on) => {
   turns(on)
   on('clock.now', () => ({ value: 0 }))
   on('turn.step', async function* (_, e) {
@@ -119,7 +125,7 @@ test('Clawd writes during visible output without changing the streamed chunks', 
   await ui.unmount()
 })
 
-test('Prism turn-end reactions: short hop, >=15s aura-complete happy, error, and abort', async ($, on) => {
+test('Prism turn-end reactions: short hop, >=15s aura-complete happy, error, and abort', ZH, async ($, on) => {
   turns(on)
   await $.turn.start({ text: 'hi', turnId: 't1' })
   await $.turn.complete({ reason: 'answer', answer: 'done', durationMs: 900, isAborted: false, turnId: 't1' })
@@ -156,7 +162,7 @@ test('Prism turn-end reactions: short hop, >=15s aura-complete happy, error, and
   await stopped.unmount()
 })
 
-test('a click on the cat changes the cat alone; Clawd answers his own clicks', async $ => {
+test('a click on the cat changes the cat alone; Clawd answers his own clicks', ZH, async $ => {
   const ui = await $.ui.mount(BESIDE)
   const clawdNonceBefore = (await stageProps(ui))?.clawdNonce
 
@@ -178,7 +184,7 @@ test('a click on the cat changes the cat alone; Clawd answers his own clicks', a
   await ui.unmount()
 })
 
-test('four quick clicks tickle', async $ => {
+test('four quick clicks tickle', ZH, async $ => {
   const ui = await $.ui.mount(BESIDE)
   for (let i = 0; i < 4; i++) {
     await clickPet(ui, 'clawd')
@@ -187,7 +193,7 @@ test('four quick clicks tickle', async $ => {
   await ui.unmount()
 })
 
-test('a reaction plays over work, and stops once the work moves on', async ($, on) => {
+test('a reaction plays over work, and stops once the work moves on', ZH, async ($, on) => {
   turns(on)
   const working = { ...BESIDE, props: { ...BESIDE.props, isWorking: true } }
   await $.turn.start({ text: 'hi', turnId: 't1' })
@@ -203,7 +209,7 @@ test('a reaction plays over work, and stops once the work moves on', async ($, o
   await next.unmount()
 })
 
-test('holding a pet plays the heart and releasing does not play a second gesture', async $ => {
+test('holding a pet plays the heart and releasing does not play a second gesture', ZH, async $ => {
   const ui = await $.ui.mount(BESIDE)
   const point = petPoint('cat')
 
@@ -217,7 +223,7 @@ test('holding a pet plays the heart and releasing does not play a second gesture
   await ui.unmount()
 })
 
-test('a right-click feeds and dragging moves the cat without petting it', async $ => {
+test('a right-click feeds and dragging moves the cat without petting it', ZH, async $ => {
   const ui = await $.ui.mount(BESIDE)
   const right = petPoint('cat', 'right')
   await ui.pointer({ ...right, type: 'down' })
@@ -255,7 +261,7 @@ function expectedShape(rects) {
   return rects.map(([x, y, width, height]) => [x - rects[0][0], y - rects[0][1], width, height])
 }
 
-test('the Client follows the pointer, animates both dangle rigs, then saves each flat landing', async ($, on) => {
+test('the Client follows the pointer, animates both dangle rigs, then saves each flat landing', ZH, async ($, on) => {
   // Reset between companions and leave room on the floor, clear of the stacking target.
   // Each is thrown toward its own wall, away from the other: Clawd left, the cat right.
   const startFrame = { ...home, cat: { ...home.cat, x: 32 }, clawd: { ...home.clawd, x: 12 } }
@@ -305,7 +311,7 @@ test('the Client follows the pointer, animates both dangle rigs, then saves each
   }
 })
 
-test('the companions doze after 3 minutes idle by day and 2 in the quiet hours', () => {
+test('the companions doze after 3 minutes idle by day and 2 in the quiet hours', ZH, () => {
   expect([DOZE_DAY_MS, DOZE_NIGHT_MS]).toEqual([180_000, 120_000])
   expect(prismDozeMs(22)).toBe(DOZE_DAY_MS)
   expect(prismDozeMs(23)).toBe(DOZE_NIGHT_MS)
@@ -319,7 +325,7 @@ test('the companions doze after 3 minutes idle by day and 2 in the quiet hours',
   expect(clawdSvg('rest', 'hop')).toContain('animation: hop-height 700ms')
 })
 
-test('/facet pets duo draws Shard and Mochi, and /facet usage|settings open panes', async ($, on) => {
+test('/facet pets duo draws Shard and Mochi, and /facet usage|settings open panes', ZH, async ($, on) => {
   const opened = []
   on('store.set', () => ({ value: undefined }))
   on('ui.open', (_, e) => {
@@ -344,14 +350,14 @@ test('/facet pets duo draws Shard and Mochi, and /facet usage|settings open pane
   expect(opened).toEqual([[USAGE_PANE, USAGE_TITLE], [SETTINGS_PANE, SETTINGS_TITLE]])
 })
 
-test('a survey keeps the band to itself', async $ => {
+test('a survey keeps the band to itself', ZH, async $ => {
   const ui = await $.ui.mount({ ...BAND, props: { ...BAND.props, hasSurvey: true } })
 
   expect(await ui.find({ type: 'Svg' })).toBeUndefined()
   await ui.unmount()
 })
 
-test('right-clicking a selection offers /btw, which fills the prompt', async ($, on) => {
+test('right-clicking a selection offers /btw, which fills the prompt', ZH, async ($, on) => {
   const filled: string[] = []
   on('prompt.fill', (_, e) => {
     filled.push(e.text)
@@ -370,7 +376,7 @@ test('right-clicking a selection offers /btw, which fills the prompt', async ($,
   await ui.unmount()
 })
 
-test('the spinner shows the crystal and keeps the word', async $ => {
+test('the spinner shows the crystal and keeps the word', ZH, async $ => {
   const ui = await $.ui.mount({
     plugin: 'facet',
     surface: 'desktop',
@@ -382,7 +388,7 @@ test('the spinner shows the crystal and keeps the word', async $ => {
   await ui.unmount()
 })
 
-test('pill text follows Prism', () => {
+test('pill text follows Prism', ZH, () => {
   expect(formatTokens(986)).toBe('986')
   expect(formatTokens(87_800_000)).toBe('87.8M')
   expect(
@@ -393,7 +399,7 @@ test('pill text follows Prism', () => {
   ).toEqual(['26 轮 986 步', '186 tok/s', '87.8M tok', '缓存命中 91%', '5h 34%'])
 })
 
-test('band art stays pure vector', () => {
+test('band art stays pure vector', ZH, () => {
   for (const palette of ['obsidian', 'warm'] as const) {
     const gestures = ['poke', 'hop', 'tickle', 'feedDonut', 'feedCoffee', 'land', 'stack', 'lookNod', 'chatGreet', 'readAlong', 'catRub']
     const clawd = ['rest', 'thinking', 'typing', 'compacting'].flatMap(base =>
@@ -408,7 +414,7 @@ test('band art stays pure vector', () => {
   }
 })
 
-test('Prism typing reactions: normal text writes, ? tilts, ! perks up, and typing clears angry', async ($, on) => {
+test('Prism typing reactions: normal text writes, ? tilts, ! perks up, and typing clears angry', ZH, async ($, on) => {
   let now = 1000
   on('clock.now', () => ({ value: now }))
   on('prompt.change', (_, e) => ({ text: e.text }))
@@ -429,7 +435,7 @@ test('Prism typing reactions: normal text writes, ? tilts, ! perks up, and typin
   await ui.unmount()
 })
 
-test('Prism prompt.submit salutes on plain send and runs slash-command theaters without turn.start clearing them', async ($, on) => {
+test('Prism prompt.submit salutes on plain send and runs slash-command theaters without turn.start clearing them', ZH, async ($, on) => {
   let now = 5000
   on('clock.now', () => ({ value: now }))
   on('prompt.submit', (_, e) => ({ text: e.text }))
@@ -458,7 +464,7 @@ test('Prism prompt.submit salutes on plain send and runs slash-command theaters 
   await learnUi.unmount()
 })
 
-test('Prism tool, spawn, pane, copy, model/effort and high-context reactions match upstream', async ($, on) => {
+test('Prism tool, spawn, pane, copy, model/effort and high-context reactions match upstream', ZH, async ($, on) => {
   let now = 700_000
   let contextPercent = 30
   on('clock.now', () => ({ value: now }))
@@ -539,7 +545,7 @@ test('Prism tool, spawn, pane, copy, model/effort and high-context reactions mat
 
 const bubble = (ui, id, kind) => ui.find({ type: 'Box', key: `${id}-bubble-${kind}`, in: STAGE })
 
-test('Clawd tilts to a question without a question mark, and reports a failed tool, the cat unchanged', async ($, on) => {
+test('Clawd tilts to a question without a question mark, and reports a failed tool, the cat unchanged', ZH, async ($, on) => {
   on('clock.now', () => ({ value: 0 }))
   on('tool.call', (_, e) => e.tool === 'Edit' ? { result: {}, isError: true, text: 'failed' } : { result: {} })
   const ui = await $.ui.mount(BESIDE)
@@ -558,7 +564,7 @@ test('Clawd tilts to a question without a question mark, and reports a failed to
   await ui.unmount()
 })
 
-test('Clawd thinks while the cat sleeps; reduced motion holds the visible Z glyph', async $ => {
+test('Clawd thinks while the cat sleeps; reduced motion holds the visible Z glyph', ZH, async $ => {
   const ui = await $.ui.mount({ ...BESIDE, props: { ...BESIDE.props, isWorking: true } })
   const first = await bubble(ui, 'cat', 'sleep')
   expect(first).toBeDefined()
@@ -576,7 +582,7 @@ test('Clawd thinks while the cat sleeps; reduced motion holds the visible Z glyp
   await ui.unmount()
 })
 
-test('Clawd keeps a static doze Z with reduced motion while the resting cat has no bubble', async $ => {
+test('Clawd keeps a static doze Z with reduced motion while the resting cat has no bubble', ZH, async $ => {
   const ui = await $.ui.mount(BESIDE)
   await ui.setMotionReduced(true)
   // The test clock fires at most 10,000 ticks a call: a few minutes go in quarters.
@@ -587,7 +593,7 @@ test('Clawd keeps a static doze Z with reduced motion while the resting cat has 
   await ui.unmount()
 })
 
-test('cat taps alternate surprise and curiosity, and petting shows a single heart', async $ => {
+test('cat taps alternate surprise and curiosity, and petting shows a single heart', ZH, async $ => {
   const ui = await $.ui.mount(BESIDE)
   await clickPet(ui, 'cat')
   expect(await bubble(ui, 'cat', 'bang')).toBeDefined()
@@ -605,7 +611,7 @@ test('cat taps alternate surprise and curiosity, and petting shows a single hear
   await ui.unmount()
 })
 
-test('a lifted cat takes its heart with the pointer and a throw changes it to surprise', async $ => {
+test('a lifted cat takes its heart with the pointer and a throw changes it to surprise', ZH, async $ => {
   const ui = await $.ui.mount(BESIDE)
   const point = petPoint('cat')
   await ui.pointer({ ...point, type: 'down' })
@@ -629,7 +635,7 @@ test('a lifted cat takes its heart with the pointer and a throw changes it to su
   expect(stage.catBubble()).toBe('bang')
 })
 
-test('user typing resets the doze timer and wakes sleeping companions cleanly', async ($, on) => {
+test('user typing resets the doze timer and wakes sleeping companions cleanly', ZH, async ($, on) => {
   let now = 1000
   on('clock.now', () => ({ value: now }))
   on('prompt.change', (_, e) => ({ text: e.text }))
@@ -653,7 +659,7 @@ test('user typing resets the doze timer and wakes sleeping companions cleanly', 
   await ui.unmount()
 })
 
-test('stale completion cheers do not replay on remount', async ($, on) => {
+test('stale completion cheers do not replay on remount', ZH, async ($, on) => {
   let now = 10_000
   on('clock.now', () => ({ value: now }))
   turns(on)
@@ -669,7 +675,7 @@ test('stale completion cheers do not replay on remount', async ($, on) => {
   await ui.unmount()
 })
 
-test('thinking Clawd holds the final question pose from the first frame; a streaming tool call is work', async ($, on) => {
+test('thinking Clawd holds the final question pose from the first frame; a streaming tool call is work', ZH, async ($, on) => {
   turns(on)
   on('clock.now', () => ({ value: 0 }))
   on('turn.step', async function* (_, e) {

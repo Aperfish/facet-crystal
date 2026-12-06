@@ -16,6 +16,7 @@
 // box keyed; a breathing ring on the running tool dot; fold-bar buttons light in the
 // palette's accent on hover; long Glob and WebFetch results fold too.
 // Modified 2026-12-06: the right-click rows follow the menu switch.
+// Modified 2026-12-06: text in the language chosen with /facet lang (hooks/i18n.js).
 
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface } from 'claude-code'
@@ -47,6 +48,7 @@ import {
 import type { RingState, RingVariant } from './status-ring.js'
 import { STORE_MENU } from './settings-schema.js'
 import { DEFAULT_PET_MODE } from './pet-mode.js'
+import { tr } from './i18n.js'
 
 /** The same parts atom as register.tsx's; `fold` and `toolrows` switch these decorations. */
 const parts = atom({ plugin: 'facet', key: 'parts' } as const, {
@@ -191,10 +193,10 @@ export const register: Register = on => {
                   })).catch(() => undefined)
                 }
 
-                $.ui.toast(done.isCopied ? '已复制代码' : '复制失败')
+                $.ui.toast(tr(done.isCopied ? '已复制代码' : '复制失败'))
               }}
             >
-              复制代码
+              {tr('复制代码')}
             </Button>
             <Button
               key={`facet-fold-${piece.index}`}
@@ -357,7 +359,7 @@ export const register: Register = on => {
             $.ui.invalidate('ui.render')
           }}
         >
-          {isOpen ? '▾ 折叠' : '▸ 展开'} ({cut.count}行)
+          {tr(isOpen ? '▾ 折叠 ({n}行)' : '▸ 展开 ({n}行)', { n: cut.count })}
         </Button>
       </Box>
     )
@@ -389,7 +391,7 @@ export const register: Register = on => {
             $.ui.invalidate('ui.render')
           }}
         >
-          {isOpen ? '▾ 折叠' : '▸ 展开'} ({cut.count}行)
+          {tr(isOpen ? '▾ 折叠 ({n}行)' : '▸ 展开 ({n}行)', { n: cut.count })}
         </Button>
       </Box>
     )
@@ -424,7 +426,7 @@ export const register: Register = on => {
             $.ui.invalidate('ui.render')
           }}
         >
-          {isOpen ? '▾ 折叠' : `▸ 展开全部（共 ${cut.count} 行）`}
+          {isOpen ? tr('▾ 折叠') : tr('▸ 展开全部（共 {n} 行）', { n: cut.count })}
         </Button>
       </Box>
     )
@@ -453,19 +455,19 @@ export const register: Register = on => {
             key="facet-quote"
             onPress={() => $.prompt.fill({ text: `${cap(selected).replace(/^/gm, '> ')}\n\n`, mode: 'append' })}
           >
-            引用到输入框
-            <Text dimColor>把选中内容作为引用追加到输入框</Text>
+            {tr('引用到输入框')}
+            <Text dimColor>{tr('把选中内容作为引用追加到输入框')}</Text>
           </Button>
         )}
         {wantsCode && (
           <Button
             key="facet-btw-code"
             onPress={() =>
-              $.prompt.fill({ text: `/btw 解释这段代码：\n\`\`\`\n${cap(code.text)}\n\`\`\`\n\n`, mode: 'replace' })
+              $.prompt.fill({ text: tr('/btw 解释这段代码：\n```\n{code}\n```\n\n', { code: cap(code.text) }), mode: 'replace' })
             }
           >
-            /btw 解释这段代码
-            <Text dimColor>不打断当前任务，侧问一句</Text>
+            {tr('/btw 解释这段代码')}
+            <Text dimColor>{tr('不打断当前任务，侧问一句')}</Text>
           </Button>
         )}
       </Box>
