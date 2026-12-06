@@ -18,9 +18,9 @@ Four crystal looks · GPU glow and water ripples · Faceted glass bubbles · Cry
 [![License](https://img.shields.io/badge/license-GPL--3.0--only-blue)](./LICENSE)
 [![Attribution](https://img.shields.io/badge/attribution-required%20(NOTICE)-f6bd60)](./NOTICE)
 
-<!-- Demo video: drag the recorded MP4 into this README on GitHub and keep the URL it inserts here. -->
+<img src="docs/preview.gif" width="860" alt="Facet crystal in the Code tab: the warm horizon glow, Claude蟹 thinking under a question mark, Gemini猫 dozing, and the footer stats" />
 
-<sub>Facet crystal running in the Code tab: Warm Charcoal, the horizon glow, the footer stats and both companions.</sub>
+<sub>Facet crystal in the Code tab: the warm horizon glow, the working indicator, Claude蟹 thinking under a question mark while Gemini猫 dozes, and the footer stats.</sub>
 
 </div>
 
