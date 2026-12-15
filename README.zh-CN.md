@@ -13,7 +13,7 @@
 [Releases](https://github.com/Aperfish/facet-crystal/releases) · [Issues](https://github.com/Aperfish/facet-crystal/issues) · [NOTICE](./NOTICE) · [许可证](./LICENSE)
 
 [![Release](https://img.shields.io/github/v/release/Aperfish/facet-crystal?label=Release)](https://github.com/Aperfish/facet-crystal/releases)
-![Version](https://img.shields.io/badge/version-1.0.0-d97757)
+![Version](https://img.shields.io/badge/version-1.0.1-d97757)
 ![Platform](https://img.shields.io/badge/platform-Claude%20Desktop%20%C2%B7%20Code%20tab-8c3f27)
 [![License](https://img.shields.io/badge/license-GPL--3.0--only-blue)](./LICENSE)
 [![Attribution](https://img.shields.io/badge/attribution-required%20(NOTICE)-f6bd60)](./NOTICE)
@@ -130,17 +130,17 @@ NOTICE 中逐个文件列出了 Facet 的哪些功能参照了 Prism 设计的�
 
 ### 4. 工作指示器与对话
 
-- **水晶转圈。** 旋转的棱镜水晶取代工作指示器。`/facet spinner on|off`。
+- **水晶转圈。** 状态只显示「处理中」时由旋转的棱镜水晶取代指示器；思考中、正在执行指令等具体步骤保留 Claude 原本的动画。`/facet spinner on|off`。
 - **工具行上的水晶状态环。** 工具行显示运行中、等待、完成、待办和出错五种状态环，并带耗时、顶部对齐的行和徽标。`/facet toolrows on|off`。
 - **折叠。** 48 行及以上的代码块会有折叠胶囊和复制按钮。长工具输出（Bash、Read、Grep、Glob、WebFetch、MCP）和长粘贴提示也会折叠。`/facet fold on|off`。
 
 ### 5. 底栏统计
 
-一行紧凑的统计位于底栏，在模型与推理强度旁边；窗口够宽时居中显示在输入框下方：
+一行紧凑的统计位于底栏的状态位，在模型与推理强度旁边：
 
-`· 3轮 12步 · 48 tok/s · 首字 1.2s   · 86.4K · 命中 91%`
+`3轮 12步 · 48 tok/s · 首字 1.2s · 86.4K · 命中 91%`
 
-它显示轮次与步数、按流式时间计算的输出速度、首字延迟、token 数和提示缓存命中率。这些数据随对话保存，重新打开对话时会回来。`/facet hud on|off` 隐藏这一行和边框。
+它显示轮次与步数、按流式时间计算的输出速度、首字延迟、token 数和提示缓存命中率。桌面端限制了这个位置的宽度，放不下时依次省略首字延迟、缓存命中率、输出速度；轮次、步数和 token 数始终保留。这些数据随对话保存，重新打开对话时会回来。`/facet hud on|off` 隐藏这一行和边框。
 
 ### 6. 用量面板与设置面板
 

@@ -6,6 +6,7 @@
 // Modified 2026-12-05: start and longDone pulse kinds, finishKind, and the pinned scenes.
 // Modified 2026-12-05: ripple modes, the home screen and the wallpaper flag packed into kind.
 // Modified 2026-12-06: these tests read /facet's replies in English, whatever the machine's locale.
+// Modified 2026-12-11: the crystal shows for the bare Working word only; thinking and named steps keep Claude's own spinner.
 import { expect, test } from 'claude-code/testing'
 
 import {
@@ -264,24 +265,29 @@ test('the style sets type rhythm, both messages and the tool row', EN, async ($,
 })
 
 test('the crystal spinner takes its lead color and tempo from the mode', EN, async $ => {
-  const svgFor = async mode => {
+  const svgFor = async (mode, word = 'Working') => {
     const ui = await $.ui.mount({
       plugin: 'facet',
       surface: 'desktop',
       component: 'Spinner',
-      props: { word: 'Working', message: null, suffix: '…', mode },
+      props: { word, message: null, suffix: '…', mode },
     })
     const source = (await ui.find({ type: 'Svg' }))?.props.source
     await ui.unmount()
 
     return source
   }
-  const thinking = await svgFor('thinking')
-  const tool = await svgFor('tool-use')
+  const requesting = await svgFor('requesting')
+  const responding = await svgFor('responding')
 
-  expect(thinking).toContain('data-mode="thinking"')
-  expect(thinking).toContain(`animation: turn ${spinnerTempo('thinking').turn}s`)
-  expect(tool).toContain(`animation: turn ${spinnerTempo('tool-use').turn}s`)
+  expect(requesting).toContain('data-mode="requesting"')
+  expect(requesting).toContain(`animation: turn ${spinnerTempo('requesting').turn}s`)
+  expect(responding).toContain(`animation: turn ${spinnerTempo('responding').turn}s`)
+  // A tool step still saying Working keeps amber; thinking and named steps keep
+  // Claude's own spinner (Modified 2026-12-11).
+  expect(await svgFor('tool-use')).toContain(`animation: turn ${spinnerTempo('tool-use').turn}s`)
+  expect(await svgFor('thinking')).toBeUndefined()
+  expect(await svgFor('tool-use', 'Creating notes.md')).toBeUndefined()
   expect(spinnerTempo('requesting').turn).toBeLessThan(spinnerTempo('thinking').turn)
   // Thinking leads with iris, a tool with amber (obsidian: #9b72cb, #fbbc04).
   expect(crystalFor('obsidian', 'thinking')).toContain('points="9,1 15,6 9,9" fill="#9b72cb"')

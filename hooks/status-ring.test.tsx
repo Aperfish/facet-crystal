@@ -347,7 +347,7 @@ test('step rows and checklist switch between orange running ring and amber waiti
     plugin: 'facet',
     surface: 'desktop',
     component: 'Spinner',
-    props: { word: 'Thinking', message: null, suffix: '…', mode: 'thinking' },
+    props: { word: 'Working', message: null, suffix: '…', mode: 'requesting' },
   })
   const spinSvg = await spin.find({ type: 'Svg' })
   expect(spinSvg?.props.source).not.toContain('data-ring-state')

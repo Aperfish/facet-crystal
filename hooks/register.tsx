@@ -68,6 +68,7 @@
 // Modified 2026-12-06: shown as Facet crystal (the plugin id and /facet stay).
 // Modified 2026-12-06: the companions doze after 3 minutes idle (2 in the quiet hours), not 45 s (30 s).
 // Modified 2026-12-06: text in the language chosen with /facet lang (hooks/i18n.js); the settings page's until the store holds one.
+// Modified 2026-12-11: the crystal spinner only while the row says Working (处理中); thinking and tool steps keep Claude's own animation.
 //
 // This program is free software: you can redistribute it and/or modify it under
 // the terms of the GNU General Public License as published by the Free Software
@@ -137,6 +138,18 @@ const STORE_LOOK_CACHE = 'lookCache'
 const STORE_PAGE_SYNCED = 'settingsPageSynced'
 // The settings page as Facet last saw it, by field: a row that differs from it was saved there.
 const STORE_PAGE_SEEN = 'settingsPageSeen'
+
+/**
+ * The crystal shows only while the spinner row says the bare "Working" word, in any of the
+ * app's languages (處理中 on zh-TW); a named step (正在執行 指令, Creating notes.md) and
+ * thinking keep Claude's own animation. The word, not the mode, says this: the desktop
+ * pairs 處理中 with requesting and tool-use alike. Modified 2026-12-11.
+ */
+const WORKING_WORDS = new Set(['working', '處理中', '处理中', '処理中', '작업 중'])
+
+function showsCrystal(mode: string, text: string): boolean {
+  return mode !== 'thinking' && WORKING_WORDS.has(text.trim().replace(/(…|\.\.\.)$/, '').trim().toLowerCase())
+}
 
 const DEFAULT_PARTS: Parts = { hud: true, pets: true, spinner: true, fold: true, toolrows: true, pet: DEFAULT_PET_MODE }
 
@@ -1356,7 +1369,10 @@ export const register: Register = (on, options) => {
         // Clawd works as soon as the model writes anything but thinking: reply text, or a tool
         // call and its arguments (a file's whole text streams as these before the tool runs).
         const works = chunk.kind === 'tool' || chunk.kind === 'input' || (chunk.kind === 'text' && chunk.text !== '')
-        if (isMain && !writing && works) {
+        if (isMain && chunk.kind === 'thinking' && writing) {
+          writing = false
+          await update($, prismWriting, () => false)
+        } else if (isMain && !writing && works) {
           writing = true
           await update($, prismWriting, () => true)
         }
@@ -1615,8 +1631,13 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  // The run indicator: Prism's turning crystal in place of the spinner's mark.
+  // The run indicator: Prism's turning crystal in place of the spinner's mark, only while
+  // the row says "Working" (處理中). Thinking and named steps keep Claude's own animation.
+  // Modified 2026-12-11.
   on('ui.render', { component: 'Spinner' }, async ($, e, next) => {
+    if (!showsCrystal(e.props.mode, e.props.message ?? e.props.word)) {
+      return next(e)
+    }
     if (e.surface !== 'desktop' || !(await read($, parts)).spinner) {
       return next(e)
     }

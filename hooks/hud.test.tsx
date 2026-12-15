@@ -12,6 +12,7 @@
 // Modified 2026-12-06: the companions doze after 3 minutes idle (2 in the quiet hours), not 45 s (30 s).
 // Modified 2026-12-06: sizes read from the stage's own cell and row limits; tiles sit on whole
 // Modified 2026-12-06: these tests read Facet's text in Simplified Chinese, whatever the machine's locale.
+// Modified 2026-12-11: the crystal shows for the bare Working word only; thinking and named steps keep Claude's own spinner.
 // CSS px, so a tile is where its pixel is to within half a px.
 // @ts-nocheck: the test stubs answer only the fields the mod reads.
 import { expect, test } from 'claude-code/testing'
@@ -381,11 +382,34 @@ test('the spinner shows the crystal and keeps the word', ZH, async $ => {
     plugin: 'facet',
     surface: 'desktop',
     component: 'Spinner',
-    props: { word: 'Working', message: null, suffix: '…', mode: 'thinking' },
+    props: { word: 'Working', message: null, suffix: '…', mode: 'requesting' },
   })
 
   expect(await alts(ui)).toContain('Working')
   await ui.unmount()
+})
+
+test('only the bare Working word gets the crystal; thinking and named steps keep Claude\'s own spinner', ZH, async $ => {
+  const crystal = async (mode, word) => {
+    const ui = await $.ui.mount({
+      plugin: 'facet',
+      surface: 'desktop',
+      component: 'Spinner',
+      props: { word, message: null, suffix: '…', mode },
+    })
+    const svg = await ui.find({ type: 'Svg' })
+    await ui.unmount()
+
+    return svg !== undefined
+  }
+
+  // The desktop pairs 處理中 with requesting and tool-use alike.
+  expect(await crystal('requesting', '處理中')).toBe(true)
+  expect(await crystal('tool-use', '處理中')).toBe(true)
+  expect(await crystal('responding', 'Working')).toBe(true)
+  expect(await crystal('thinking', '處理中')).toBe(false)
+  expect(await crystal('tool-use', '正在執行 指令')).toBe(false)
+  expect(await crystal('requesting', 'Printing the probe entries')).toBe(false)
 })
 
 test('pill text follows Prism', ZH, () => {

@@ -13,7 +13,7 @@ Four crystal looks · GPU glow and water ripples · Faceted glass bubbles · Cry
 [Releases](https://github.com/Aperfish/facet-crystal/releases) · [Issues](https://github.com/Aperfish/facet-crystal/issues) · [NOTICE](./NOTICE) · [License](./LICENSE)
 
 [![Release](https://img.shields.io/github/v/release/Aperfish/facet-crystal?label=Release)](https://github.com/Aperfish/facet-crystal/releases)
-![Version](https://img.shields.io/badge/version-1.0.0-d97757)
+![Version](https://img.shields.io/badge/version-1.0.1-d97757)
 ![Platform](https://img.shields.io/badge/platform-Claude%20Desktop%20%C2%B7%20Code%20tab-8c3f27)
 [![License](https://img.shields.io/badge/license-GPL--3.0--only-blue)](./LICENSE)
 [![Attribution](https://img.shields.io/badge/attribution-required%20(NOTICE)-f6bd60)](./NOTICE)
@@ -130,17 +130,17 @@ Two pixel companions live on the band above the message box. Both were drawn fro
 
 ### 4. Working indicators and transcript
 
-- **Crystal spinner.** A turning prism crystal replaces the working indicator. `/facet spinner on|off`.
+- **Crystal spinner.** A turning prism crystal replaces the indicator while the row says just Working (處理中); thinking and named steps such as running a command keep Claude's own animation. `/facet spinner on|off`.
 - **Crystal status rings on tool rows.** Tool rows show running, waiting, done, pending and error rings with elapsed time, top-aligned rows and badges. `/facet toolrows on|off`.
 - **Folding.** Fenced code blocks of 48 lines or more get a fold pill and a copy button. Long tool output (Bash, Read, Grep, Glob, WebFetch, MCP) and long pasted prompts fold too. `/facet fold on|off`.
 
 ### 5. Footer stats
 
-A compact row sits on the footer, beside the model and effort, centered under the message box on a wide window:
+A compact row sits in the footer's status slot, beside the model and effort:
 
-`· 3 turns 12 steps · 48 tok/s · TTFT 1.2s   · 86.4K · hit 91%`
+`3 turns 12 steps · 48 tok/s · TTFT 1.2s · 86.4K · hit 91%`
 
-It shows turns and steps, output speed over streamed time, time to first token, tokens and the prompt-cache hit rate. The figures are saved with the conversation, so they come back when you reopen it. `/facet hud on|off` hides the row and the rim.
+It shows turns and steps, output speed over streamed time, time to first token, tokens and the prompt-cache hit rate. The desktop caps that slot's width, so when the figures do not fit, time to first token goes first, then the cache hit, then the speed; turns, steps and tokens always stay. The figures are saved with the conversation, so they come back when you reopen it. `/facet hud on|off` hides the row and the rim.
 
 ### 6. Usage pane and settings pane
 

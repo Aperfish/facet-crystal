@@ -7,12 +7,13 @@
 // where they are kept, for the usage pane.
 // Modified 2026-12-06: the figures are kept with the conversation, and an opened conversation
 // Modified 2026-12-06: these tests read Facet's text in Simplified Chinese, whatever the machine's locale.
+// Modified 2026-12-15: the footer line without its leading dots.
 // counts its turns and steps from its transcript.
 // @ts-nocheck: the test stubs answer only the fields the mod reads.
 import { expect, test } from 'claude-code/testing'
 
 import { formatLeft, paceDelta, streamSpeed, WINDOW_LENGTH_MS } from './hud.js'
-import { GROUP_GAP, statusLine } from './hud-row'
+import { statusLine } from './hud-row'
 
 // Facet's text in Simplified Chinese here, whatever the machine's locale.
 globalThis.__FACET_LOCALE__ = 'zh-CN'
@@ -79,7 +80,7 @@ test('pace is used percent minus the share of the window gone by', ZH, () => {
 })
 
 test('the footer shows the first-token time after tok/s', ZH, () => {
-  expect(statusLine({ ...FIGURES, ttft: 1_240 })).toBe(`· 26轮 986步 · 186 tok/s · 首字 1.2s${GROUP_GAP}· 87.8M · 命中 91%`)
+  expect(statusLine({ ...FIGURES, ttft: 1_240 })).toBe('26轮 986步 · 186 tok/s · 首字 1.2s · 87.8M · 命中 91%')
 })
 
 test('a model step times tok/s from its first chunk and keeps the wait before it apart', ZH, async ($, on) => {
